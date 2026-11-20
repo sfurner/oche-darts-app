@@ -1157,7 +1157,7 @@ function pickPlayerEmoji(){
 // Version number shown in the sidebar footer for deploy verification.
 // Bump the whole number for a major change (a new game, a big rework),
 // bump the decimal for a smaller change like this one.
-const BUILD_STAMP = 'v10.0 CRICKET HITS TO CLOSE';
+const BUILD_STAMP = 'v10.1 LEAVE CLOSES OCHE';
 /* ===== v7.2 diagnostics: a ring buffer of timed events, exportable from Settings > About and data ===== */
 const DBG = {log:[], max:6000, t0:performance.now(), inflight:0, maxInflight:0,
   poll:{n:0, err:0, latSum:0, latMax:0, last:0}, render:{n:0, sum:0, max:0, last:0}, persist:{n:0, sum:0, max:0, last:0, len:0},
@@ -6242,18 +6242,20 @@ function gameOverlays(s){
 
 /* ---- Home / leave / save / resume ---- */
 function goHubHome(){
+  const _leave = _leavingToLauncher; _leavingToLauncher = false;
   state.confirmHome=false; state.gameMenuOpen=false; state.tipsOpen=false; state.confirmQuitGame=false; state.confirmRestart=false;
   liveOptsRestore();
   state.session=null; state.pendingBoard=null; state.pendingSelection=null; _turnSnap=null;
   state.screen='home'; state.navTab='hub';
   render();
+  if(_leave) closeOcheAndGoLauncher();
 }
 function requestHome(){
   const s = state.session;
   if(!s || s.complete){ goHubHome(); return; }
   state.confirmHome=true; state.gameMenuOpen=false; state.tipsOpen=false; render();
 }
-function cancelHomeConfirm(){ state.confirmHome=false; render(); }
+function cancelHomeConfirm(){ _leavingToLauncher=false; state.confirmHome=false; render(); }
 function saveAndGoHome(){
   const s = state.session, snap = savableSnapshot();
   if(!s || !snap){ goHubHome(); return; }
@@ -6503,7 +6505,7 @@ function renderHub(){
     <div class="hub-head">
       <div class="hub-brand"><span class="dot"></span>OCHE</div>
       <div class="hub-head-right">${renderCamIcon()}${renderHeaderVolume()}<span>${BUILD_STAMP}</span>
-        <div class="hub-pill" onclick="toggleFullscreen()" title="Full screen">&#9974; ${state.isFullscreen?'Exit full screen':'Full screen'}</div>
+        ${state.isFullscreen?`<div class="hub-pill" onclick="requestLeaveToLauncher()" title="Back to the launcher">&#8962; Launcher</div>`:''}
       </div>
     </div>
     <div class="hub-body">
@@ -7472,11 +7474,47 @@ function forceQuitToHome(){ goHubHome(); }
 // launcher's window comes to the front. Switching back to Oche later (via
 // the launcher's own OCHE tile) picks up exactly where this was left,
 // rather than losing anything the way "Quit to Home" intentionally does.
-function returnToLauncherHome(){
+// Leaving Oche for the launcher now ENDS the game and CLOSES Oche, so the
+// launcher can switch the ring light off and nothing is left running. If a
+// game is in progress the usual Save and go Home / Discard / Keep playing
+// popup appears first; either answer ends in the launcher with Oche closed.
+let _leavingToLauncher = false;
+function launcherBase(){ return `http://${window.location.hostname}:9090`; }
+function requestLeaveToLauncher(){
   state.gameMenuOpen = false;
-  render();
-  fetch(`http://${window.location.hostname}:9090/api/home`, { method: 'POST' }).catch(()=>{});
+  const s = state.session;
+  if(state.confirmHome) return;
+  if(!s || s.complete){ _leavingToLauncher = true; goHubHome(); return; }
+  _leavingToLauncher = true;
+  requestHome();
 }
+function closeOcheAndGoLauncher(){
+  persistFlush();
+  const base = launcherBase();
+  fetch(base+'/api/home', { method:'POST' }).catch(()=>{});
+  setTimeout(()=>{ fetch(base+'/api/close/oche', { method:'POST' }).catch(()=>{}); }, 600);
+}
+function returnToLauncherHome(){ requestLeaveToLauncher(); }
+// Idle timeout from the launcher: keep the game (if there is anything to keep)
+// and let the launcher close Oche.
+function idleSaveForLauncher(){
+  const s = state.session, snap = savableSnapshot();
+  if(s && !s.complete && snap){
+    state.pausedGame = { json:snap.json, gameId:(s._launch && s._launch.gameId) || s.kind, name:gameNameFor(s), players:sessionPlayerNames(s), savedAt:Date.now(), turns:snap.turns };
+  }
+  _leavingToLauncher = false;
+  goHubHome();
+  persistFlush();
+}
+// The air mouse Home key (and the idle timer) reach Oche through the launcher.
+(function pollLauncherRequests(){
+  let wait = 400;
+  fetch(launcherBase()+'/api/remote/pending').then(r=>r.json()).then(j=>{
+    wait = 400;
+    if(j && j.idleSave) idleSaveForLauncher();
+    else if(j && j.home) requestLeaveToLauncher();
+  }).catch(()=>{ wait = 10000; }).finally(()=>{ setTimeout(pollLauncherRequests, wait); });
+})();
 function goHomeFromWin(){ goHubHome(); }
 
 /* Practice handlers */
@@ -8161,9 +8199,9 @@ function renderSidenav(){
       <span class="navicon">&#127919;</span>${t.label}
     </div>`).join('')}
     <div class="sidenav-footer">
-      <div class="sidenav-item" onclick="toggleFullscreen()">
-        <span class="navicon">${state.isFullscreen?'&#10005;':'&#9974;'}</span>${state.isFullscreen?'Exit FS':'Full Screen'}
-      </div>
+      ${state.isFullscreen?`<div class="sidenav-item" onclick="requestLeaveToLauncher()">
+        <span class="navicon">&#8962;</span>Launcher
+      </div>`:''}
       <div class="sidenav-item ${['themeSettings','dartSettings','playerSettings','gameplaySettings'].includes(state.screen)?'active':''}" onclick="openContextualSettings()">
         <span class="navicon">&#9881;</span>Settings
       </div>
