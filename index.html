@@ -1161,7 +1161,7 @@ function pickPlayerEmoji(){
 // Version number shown in the sidebar footer for deploy verification.
 // Bump the whole number for a major change (a new game, a big rework),
 // bump the decimal for a smaller change like this one.
-const BUILD_STAMP = 'v10.2 WHEEL DARTS';
+const BUILD_STAMP = 'v10.4 WHEEL DARTS';
 /* ===== v7.2 diagnostics: a ring buffer of timed events, exportable from Settings > About and data ===== */
 const DBG = {log:[], max:6000, t0:performance.now(), inflight:0, maxInflight:0,
   poll:{n:0, err:0, latSum:0, latMax:0, last:0}, render:{n:0, sum:0, max:0, last:0}, persist:{n:0, sum:0, max:0, last:0, len:0},
@@ -2912,13 +2912,15 @@ function whRestore(s, str){
 /* ---- layouts (keyed by the wedge number) ---- */
 function whCreateLayout(final){
   const pool = [];
-  (final ? [200,400,600,800,1000,1500] : [50,100,150,200,300,400,500,750]).forEach(a=>pool.push({type:'cash', amt:a}));
+  (final ? [200,300,400,600,1000,1500] : [50,100,150,200,300,400,500,750]).forEach(a=>pool.push({type:'cash', amt:a}));
   (final ? ['bankrupt','bankrupt','bankrupt','bankrupt','lose','wager','wager','double','double','mystery','mystery','mystery','mystery','mystery']
          : ['bankrupt','bankrupt','lose','free','wager','wager','double','mystery','mystery','mystery','mystery','mystery']).forEach(t=>pool.push({type:t}));
+  const big = final ? 600 : 500;
+  const guarded = a=>a.every((o,i)=>o.type!=='cash' || o.amt<big || ['bankrupt','lose'].includes(a[(i+19)%20].type) || ['bankrupt','lose'].includes(a[(i+1)%20].type));
   let a;
-  for(let k=0;k<80;k++){
+  for(let k=0;k<600;k++){
     a = whShuffle(pool.slice());
-    if(!a.some((o,i)=>o.type==='bankrupt' && a[(i+1)%20].type==='bankrupt')) break;
+    if(!a.some((o,i)=>o.type==='bankrupt' && a[(i+1)%20].type==='bankrupt') && guarded(a)) break;
   }
   const L = {}; WH_ORDER.forEach((n,i)=>{ L[n] = a[i]; }); return L;
 }
@@ -3018,7 +3020,7 @@ async function whReel(ev, gen){
 function whSpin(ev, gen){
   whSfx('whoosh');
   return new Promise((res,rej)=>{
-    const dur = 3200*whSpeed(), total = 1080, swapAt = .38; let swapped = false, lastK = -1, lastT = 0; const t0 = performance.now();
+    const dur = (ev.quick?1100:3200)*whSpeed(), total = ev.quick?360:1080, swapAt = .38; let swapped = false, lastK = -1, lastT = 0; const t0 = performance.now();
     W.spinning = true;
     const swap = ()=>{ swapped = true; W.disp = {layout:ev.layout, wager:!!ev.wager}; try{ render(); }catch(e){} };
     (function f(now){
@@ -3224,7 +3226,14 @@ function wheelApplyDart(s, num, segType){
     if(kind==='miss'){ whSay(s, 'neutral', 'Off the board', 'MISS', 'No score', 900, null, 'none'); }
     else if(kind==='ibull') whInnerBull(s, p, 'Inner bull');
     else if(kind==='obull') whBigSpin(s, p);
-    else whResolveMain(s, o, mult, segType, p);
+    else{
+      whResolveMain(s, o, mult, segType, p);
+      if(!wh.ended && wh.board==='main' && wh.used<wh.allowed){   // the wedge you hit trades places with a random other wedge
+        let j = Math.floor(whR()*19), others = WH_ORDER.filter(n=>String(n)!==String(num)), n2 = others[j];
+        const t = wh.layout[num]; wh.layout[num] = wh.layout[n2]; wh.layout[n2] = t;
+        whEmit(s, {k:'spin', quick:true, layout:JSON.parse(JSON.stringify(wh.layout)), wager:false});
+      }
+    }
   }
   const over = wh.ended || (wh.used>=wh.allowed && wh.board==='main');
   if(over){
@@ -3359,18 +3368,19 @@ function whShade(hex, f){
   const n = parseInt(hex.slice(1),16), r=(n>>16)&255, g=(n>>8)&255, b=n&255;
   return '#'+[r*f, g*f, b*f].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
 }
+const WH_FS = 1.5;
 function whLabelLines(o){
   const nm = o.name ? String(o.name).toUpperCase() : '';
-  const nfs = Math.max(8, Math.min(12, 46/Math.max(1, nm.length)/.62));
+  const nfs = Math.max(7, Math.min(11, 40/Math.max(1, nm.length)/.62));
   switch(o.type){
-    case 'cash': return [['$'+o.amt, o.amt>=1000?15:17]];
-    case 'bankrupt': return [['BANK',12],['RUPT',12]];
+    case 'cash': return [['$'+o.amt, o.amt>=1000?10:12.5]];
+    case 'bankrupt': return [['BANK',10],['RUPT',10]];
     case 'lose': return [['LOSE',12],['TURN',12]];
     case 'free': return [['FREE',12],['DART',12]];
-    case 'wager': return [['WAGER',11.5]];
-    case 'used': return [['WAGER',10],['USED',10]];
+    case 'wager': return [['WAGER',9]];
+    case 'used': return [['WAGER',8],['USED',9]];
     case 'double': return [['POT',12],['×2',16]];
-    case 'mystery': case 'wmys': return [['?',34]];
+    case 'mystery': case 'wmys': return [['?',30]];
     case 'dbl': return [['BANK',12],['×2',16]];
     case 'tpl': return [['BANK',12],['×3',16]];
     case 'swap': return [['SWAP',12],[nm, nfs]];
@@ -3378,8 +3388,8 @@ function whLabelLines(o){
     case 'robAll': return [['ROB',12],['ALL',12]];
     case 'tax': return [['PAY',12],['ALL',12]];
     case 'half': return [['BANK',12],['÷2',16]];
-    case 'loseall': return [['LOSE',12],['ALL',12]];
-    case 'none': return [['NO',12],['CHANGE',9.5]];
+    case 'loseall': return [['LOSE',11],['ALL',11]];
+    case 'none': return [['NO',11],['CHANGE',8]];
   }
   return [];
 }
@@ -3404,9 +3414,10 @@ function whBoardSvg(s){
     let inner = '';
     if(shown){
       const lines = whLabelLines(o);
-      lines.forEach(([txt,fs],k)=>{
-        const y = lines.length===1 ? 0 : (k===0 ? -8 : 8);
-        inner += `<text y="${y}" class="${(o.type==='mystery'||o.type==='wmys')?'wh-q':''}" fill="${WH_T[o.type].t}" font-family="Oswald,sans-serif" font-size="${fs}" font-weight="600" text-anchor="middle" dominant-baseline="central" stroke="rgba(0,0,0,.4)" stroke-width="1.6" paint-order="stroke" style="pointer-events:none;">${txt}</text>`;
+      lines.forEach(([txt,fs0],k)=>{
+        const fs = Math.round(fs0*WH_FS*10)/10;
+        const y = lines.length===1 ? 0 : (k===0 ? -0.5 : 0.5)*fs*1.02;
+        inner += `<text y="${y}" class="${(o.type==='mystery'||o.type==='wmys')?'wh-q':''}" fill="${WH_T[o.type].t}" font-family="Oswald,sans-serif" font-size="${fs}" font-weight="700" text-anchor="middle" dominant-baseline="central" stroke="${o.type==='double'?'rgba(255,240,200,.55)':'rgba(0,0,0,.65)'}" stroke-width="3.2" stroke-linejoin="round" paint-order="stroke" style="pointer-events:none;">${txt}</text>`;
       });
     }
     labs += `<g class="wh-lab" data-i="${i}" transform="translate(${lp[0]} ${lp[1]})">${inner}</g>`;
