@@ -1117,6 +1117,10 @@ const GAMES = [
     goal:'Land your darts on the high-value islands and have the highest score after the last round.',
     score:'Each island is a colour and every colour is worth the same each time: blue 5, green 9, yellow 12, orange 16, red 20. The points are printed in each island. Any other part of the board is worth 1, and missing the board is 0. Doubles and triples do not multiply. The small, high-scoring islands sit on their own, so going for them is a real risk. The board is redrawn once everyone has had a turn. You can play with islands made from board pieces, circles or amoebas.',
     win:'After the set number of rounds (10 unless you change it) the highest score wins.'},
+  {id:'wheel', name:'Wheel Darts', desc:'A prize wheel on the dartboard. It spins every turn, and you play with fake money: Bankrupt, wagers, mystery wedges and a risky final round.', players:'2-4', length:'15-25 min', difficulty:'Easy', status:'live',
+    goal:'Finish with the biggest bank. The board is a prize wheel that spins and reshuffles every turn.',
+    score:'Each turn is three darts. Cash wedges build your turn pot, and the pot goes into your bank when your turn ends. Bankrupt wipes the pot and ends your turn. Free darts add throws, Pot x2 doubles the pot, and question marks reveal a surprise. Hit a Wager wedge and the board flips to the Wager board for one extra dart that bets your whole bank (double it, triple it, swap banks, rob a player, or lose half). Only one wager per turn.',
+    win:'After the last round the biggest bank wins. The last round is the Final Round: bigger prizes, more Bankrupts and riskier wagers, and last place throws first, so anyone can still win.'},
   {id:'war', name:'War', desc:'No targets, no assignments — claim territory wherever you land.', players:'2-4', length:'10-15 min', difficulty:'Easy', status:'live',
     goal:'Every wedge on the board (plus Inner and Outer Bull) starts unclaimed. Wherever your darts land, that section becomes yours — even if someone else already claimed it.',
     score:'There\'s no score to track, just territory. Landing on any section, claimed or not, flips it to your color.',
@@ -1157,7 +1161,7 @@ function pickPlayerEmoji(){
 // Version number shown in the sidebar footer for deploy verification.
 // Bump the whole number for a major change (a new game, a big rework),
 // bump the decimal for a smaller change like this one.
-const BUILD_STAMP = 'v10.1 LEAVE CLOSES OCHE';
+const BUILD_STAMP = 'v10.2 WHEEL DARTS';
 /* ===== v7.2 diagnostics: a ring buffer of timed events, exportable from Settings > About and data ===== */
 const DBG = {log:[], max:6000, t0:performance.now(), inflight:0, maxInflight:0,
   poll:{n:0, err:0, latSum:0, latMax:0, last:0}, render:{n:0, sum:0, max:0, last:0}, persist:{n:0, sum:0, max:0, last:0, len:0},
@@ -2232,6 +2236,7 @@ function warDartLabel(s, num, segType, ring){
 }
 // Undo helper: put a section back exactly as it was, including any lock that dart caused.
 function warRevertDart(s, d){
+  if(d && d.wh){ whRestore(s, d.snap); s.complete=false; if(!_callerMute) whCancel(); return; }
   if(!d || !d.key) return;
   if(d.isl){ const pi = s.participants[d.pidx]; if(pi) pi.score = (pi.score||0) - d.islPts; return; }
   if(d.sl){ const pq = s.participants[d.pidx]; if(pq){ pq.tally = Object.assign({}, d.slPrevTally); pq.score = d.slPrevScore; } s.sym[d.key] = d.slSym; return; }
@@ -2250,6 +2255,7 @@ function warRevertDart(s, d){
   }
 }
 function warApplyDart(s, num, segType){
+  if(s.variant==='wheel') return wheelApplyDart(s, num, segType);
   if(s.variant==='hmb') return hmbApplyDart(s, num, segType);
   if(s.variant==='wacky') return wackyApplyDart(s, num, segType);
   if(s.variant==='slots') return slotsApplyDart(s, num, segType);
@@ -2788,6 +2794,7 @@ function hmbApplyDart(s, num, segType){
 }
 function warSfxForDart(s, res){
   try{
+    if(s.variant==='wheel') return;
     if(s.variant==='islands'){ const di = s.currentTurnDarts[s.currentTurnDarts.length-1]; if(di && di.isl) return warSfx(di.islPts>=16?'lock':di.islPts>1?'hit':'miss'); }
     if(s.variant==='slots' && res && res.ann && res.ann.type==='hit'){ const dd = s.currentTurnDarts[s.currentTurnDarts.length-1]; if(dd && dd.sl) return warSfx(dd.slSym==='skull'?'hitlock':dd.slClosed?'lock':'hit'); }
     if(s.variant==='wacky' && res && res.ann && res.ann.type==='hit'){ const dd = s.currentTurnDarts[s.currentTurnDarts.length-1]; if(dd && dd.wk) return warSfx(dd.wkVal<0?'steal':dd.wkVal>=50?'lock':'hit'); }
@@ -2801,6 +2808,7 @@ function warSfxForDart(s, res){
   }catch(e){}
 }
 function warEndTurn(s){
+  if(s.variant==='wheel') return wheelEndTurn(s);
   s.participants[s.currentIdx].lastTurnDarts = s.currentTurnDarts.map(d=>d.label);
   s.turnHistory.push({participantIdx:s.currentIdx, darts:s.currentTurnDarts, board:(s.variant==='islands'?s.board:undefined)});
   s.currentTurnDarts = [];
@@ -2821,6 +2829,14 @@ function warUndo(s){
   }
   if(s.turnHistory.length===0) return;
   const lastTurn = s.turnHistory.pop();
+  if(s.variant==='wheel'){
+    s.currentIdx = lastTurn.participantIdx;
+    s.currentTurnDarts = lastTurn.darts.slice(0,-1);
+    const u = lastTurn.darts[lastTurn.darts.length-1];
+    if(u) warRevertDart(s, u); else if(lastTurn.wsnap) whRestore(s, lastTurn.wsnap);
+    s.complete=false; s.winnerId=null; s.tied=null; s.finalCounts=null; whCancel();
+    return;
+  }
   if(lastTurn.board) s.board = lastTurn.board;
   s.currentIdx = lastTurn.participantIdx;
   if(s.currentIdx===s.participants.length-1) s.round--;
@@ -2831,9 +2847,10 @@ function warUndo(s){
   if(s.variant==='slots') slotsRecalc(s);
 }
 function finishWarGame(s){
+  if(s.variant==='wheel' && !s._whFin){ whWhenIdle(()=>{ s._whFin = true; finishWarGame(s); render(); }); return; }
   let winnerName;
   const hmb = s.variant==='hmb' || s.variant==='wacky' || s.variant==='slots' || s.variant==='islands';
-  const vname = s.variant==='hmb' ? 'Hit Me Baby One More Time' : s.variant==='wacky' ? 'Wacky Mode' : s.variant==='slots' ? 'Slots' : s.variant==='islands' ? 'Islands' : 'War';
+  const vname = s.variant==='hmb' ? 'Hit Me Baby One More Time' : s.variant==='wacky' ? 'Wacky Mode' : s.variant==='slots' ? 'Slots' : s.variant==='islands' ? 'Islands' : s.variant==='wheel' ? 'Wheel Darts' : 'War';
   if(s.tied){
     const names = s.tied.map(id=>{ const p=state.players.find(pp=>pp.id===id); return p?p.name:'Unknown'; });
     winnerName = 'Tie: '+names.join(' & ');
@@ -2844,10 +2861,702 @@ function finishWarGame(s){
   buildAndShowReview({
     type: vname, gameType: s.variant||'war', name: vname,
     winnerId: s.winnerId, winnerName,
-    detail: s.lockMode==='threehit' ? 'Locked the most sections once the whole board was locked.' : hmb ? ('Scored '+Math.max(...s.participants.map(p=>p.score||0))+' points'+(s.target?' (target '+s.target+')':'')+'.') : 'Claimed the most territory once every section was taken.',
+    detail: s.variant==='wheel' ? ('Finished with '+whFmt(Math.max(...s.participants.map(p=>p.bank)))+' after '+s.wh.rounds+' rounds.') : s.lockMode==='threehit' ? 'Locked the most sections once the whole board was locked.' : hmb ? ('Scored '+Math.max(...s.participants.map(p=>p.score||0))+' points'+(s.target?' (target '+s.target+')':'')+'.') : 'Claimed the most territory once every section was taken.',
     participantIds: s.participants.map(p=>p.playerId), throwCounts: participantThrowCounts(s), session:s,
   });
 }
+
+/* ========================= WHEEL DARTS (a variant of the War engine) =========================
+   Fake-money party game. The board is a prize wheel: every turn it spins and the prizes land on new wedges.
+   Hitting Wager flips the board to the Wager board for ONE extra dart, then flips back to the same board.
+   The game state is plain JSON in s.wh (so Save/Resume, Undo and Restart turn all work). All the fun
+   (pop-ups, spin, confetti) is a presentation layer driven by an event queue (W) and never changes state. */
+const WH_ORDER = [1,18,4,13,6,10,15,2,17,3,19,7,16,8,11,14,9,12,5,20]; // same as BOARD_ORDER (declared later in the file)
+const WH_T = {
+  cash:{c:'#2C5A42',t:'#F2ECDC'}, bankrupt:{c:'#1A1111',t:'#FF6B6B'}, lose:{c:'#6A2E2E',t:'#F6D7D7'}, free:{c:'#2A5775',t:'#DDF0FF'},
+  wager:{c:'#8A6A24',t:'#FFF2CF'}, used:{c:'#38403C',t:'#7D8A82'}, double:{c:'#C58A1E',t:'#1B1305'}, mystery:{c:'#3A3A58',t:'#E9C46A'},
+  dbl:{c:'#2F6B3C',t:'#E8FFE9'}, tpl:{c:'#1F8A4C',t:'#FFFFFF'}, wmys:{c:'#3A3A58',t:'#E9C46A'}, swap:{c:'#5B3A8A',t:'#F0E6FF'},
+  robone:{c:'#9A4A1F',t:'#FFE6D6'}, robAll:{c:'#B5651D',t:'#FFF1E0'}, tax:{c:'#7A3B52',t:'#FFE3EE'}, half:{c:'#6A2E2E',t:'#F6D7D7'},
+  loseall:{c:'#1A1111',t:'#FF6B6B'}, none:{c:'#2B3A34',t:'#AEBCAF'}
+};
+const WH_MYST_MAIN = [
+  {id:'bank1000',label:'+$1,000 BANK',tone:'good'},{id:'pot600',label:'+$600 POT',tone:'good'},{id:'pot3',label:'POT ×3',tone:'good'},
+  {id:'steal300',label:'STEAL $300',tone:'good'},{id:'free2',label:'2 FREE DARTS',tone:'good'},{id:'jackhalf',label:'HALF THE JACKPOT',tone:'good'},
+  {id:'half',label:'LOSE HALF YOUR BANK',tone:'bad'},{id:'bankrupt',label:'BANKRUPT',tone:'bad'},{id:'payall',label:'PAY EVERYONE $150',tone:'bad'},{id:'lose',label:'LOSE A TURN',tone:'bad'}
+];
+const WH_MYST_WAGER = [
+  {id:'x4',label:'BANK ×4',tone:'good'},{id:'x3',label:'BANK ×3',tone:'good'},{id:'robLead',label:'ROB THE LEADER',tone:'good'},
+  {id:'swapLead',label:'SWAP WITH THE LEADER',tone:'good'},{id:'jack',label:'TAKE THE JACKPOT',tone:'good'},
+  {id:'half',label:'LOSE HALF',tone:'bad'},{id:'loseall',label:'LOSE IT ALL',tone:'bad'},{id:'payall',label:'PAY EVERYONE 20%',tone:'bad'}
+];
+const whFmt = n => '$' + Math.round(n).toLocaleString('en-US');
+const whR5 = x => Math.round(x/5)*5;
+
+/* ---- recorded randomness (so "fix a dart" can replay the other darts and get the same results) ---- */
+let _whCur = null;
+function whR(){
+  const v = (_whCur && _whCur.src && _whCur.src.length) ? _whCur.src.shift() : Math.random();
+  if(_whCur) _whCur.rec.push(v);
+  return v;
+}
+function whShuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(whR()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+function whPickW(w){ let t = whR()*w.reduce((q,x)=>q+x[1],0); for(const x of w){ t -= x[1]; if(t<=0) return x[0]; } return w[w.length-1][0]; }
+
+/* ---- snapshots: every dart remembers the state before it, so Undo is exact ---- */
+function whSnap(s){ return JSON.stringify({wh:s.wh, banks:s.participants.map(p=>p.bank), round:s.round, idx:s.currentIdx}); }
+function whRestore(s, str){
+  const o = JSON.parse(str);
+  s.wh = o.wh; s.participants.forEach((p,i)=>{ p.bank = o.banks[i]; p.score = o.banks[i]; }); s.round = o.round; s.currentIdx = o.idx;
+}
+
+/* ---- layouts (keyed by the wedge number) ---- */
+function whCreateLayout(final){
+  const pool = [];
+  (final ? [200,400,600,800,1000,1500] : [50,100,150,200,300,400,500,750]).forEach(a=>pool.push({type:'cash', amt:a}));
+  (final ? ['bankrupt','bankrupt','bankrupt','bankrupt','lose','wager','wager','double','double','mystery','mystery','mystery','mystery','mystery']
+         : ['bankrupt','bankrupt','lose','free','wager','wager','double','mystery','mystery','mystery','mystery','mystery']).forEach(t=>pool.push({type:t}));
+  let a;
+  for(let k=0;k<80;k++){
+    a = whShuffle(pool.slice());
+    if(!a.some((o,i)=>o.type==='bankrupt' && a[(i+1)%20].type==='bankrupt')) break;
+  }
+  const L = {}; WH_ORDER.forEach((n,i)=>{ L[n] = a[i]; }); return L;
+}
+function whCreateWagerLayout(s, p){
+  const final = s.wh.final, pool = [], add = (o,n)=>{ for(let i=0;i<(n||1);i++) pool.push(Object.assign({}, o)); };
+  add({type:'wmys'},5);
+  if(final){ add({type:'dbl'},2); add({type:'tpl'},3); add({type:'robAll'}); add({type:'tax'}); add({type:'half'},3); add({type:'loseall'},3); }
+  else { add({type:'dbl'},3); add({type:'tpl'}); add({type:'robAll'}); add({type:'tax'}); add({type:'half'},3); add({type:'loseall'}); }
+  s.participants.forEach((x,i)=>{ if(x!==p){ const nm = plainPlayerName(x.playerId); add({type:'swap', idx:i, name:nm}); add({type:'robone', idx:i, name:nm}); } });
+  const drop = t=>{ const i = pool.map(o=>o.type).lastIndexOf(t); if(i>=0) pool.splice(i,1); };
+  while(pool.length>20){ drop('tax'); if(pool.length>20) drop('half'); if(pool.length>20) drop('dbl'); if(pool.length>20) drop('robAll'); }
+  add({type:'none'}, Math.max(0, 20-pool.length));
+  const a = whShuffle(pool), L = {}; WH_ORDER.forEach((n,i)=>{ L[n] = a[i]; }); return L;
+}
+
+/* ---- the presentation layer (never touches game state) ---- */
+const W = {q:[], busy:false, shown:null, disp:null, theta:0, spinning:false, fx:[], gen:0};
+function whCancel(){ W.q = []; W.gen++; W.busy = false; W.shown = null; W.spinning = false; W.theta = 0; W.disp = null; whHideBanner(); }
+function whEmit(s, ev){
+  if(_callerMute) return;
+  ev.snap = {banks:s.participants.map(p=>p.bank), jackpot:s.wh.jackpot, pot:s.wh.pot};
+  W.q.push(ev); whPump();
+}
+function whSay(s, tone, kicker, big, sub, ms, fx, sfx){ whEmit(s, {k:'banner', tone, kicker, big, sub:sub||'', ms:ms||1700, fx:fx||null, sfx:sfx||null}); }
+function whSleep(ms, gen){ return new Promise((res,rej)=>setTimeout(()=>gen===W.gen?res():rej('cancel'), Math.max(30, ms*whSpeed()))); }
+function whSpeed(){ try{ return typeof botSpeedFactor==='function' ? Math.max(.4, Math.min(1, botSpeedFactor()+.15)) : 1; }catch(e){ return 1; } }
+async function whPump(){
+  if(W.busy) return;
+  W.busy = true; const gen = W.gen;
+  try{
+    while(W.q.length){
+      const ev = W.q.shift();
+      whApplySnap(ev.snap);
+      if(ev.k==='banner'){ whShowBanner(ev); await whSleep(ev.ms, gen); whHideBanner(); }
+      else if(ev.k==='reel'){ await whReel(ev, gen); }
+      else if(ev.k==='spin'){ await whSpin(ev, gen); }
+    }
+    W.busy = false; W.shown = null; W.disp = null; whHideBanner(); try{ render(); }catch(e){}
+    if(W.whenIdle){ const f = W.whenIdle; W.whenIdle = null; f(); }
+  }catch(e){ if(e!=='cancel') console.error(e); }
+}
+function whApplySnap(snap){
+  if(!snap) return;
+  const s = state.session, old = W.shown;
+  W.shown = snap;
+  if(s && s.variant==='wheel'){
+    const prev = old ? old.banks : (W._base || null);
+    if(prev) snap.banks.forEach((b,i)=>{ if(prev[i]!==b) setTimeout(()=>whFloat(i, b-prev[i]), 30); });
+    W._base = snap.banks.slice();
+  }
+  try{ render(); }catch(e){}
+}
+function whFloat(i, d){
+  const el = document.getElementById('whp'+i); if(!el || !d) return;
+  const sp = document.createElement('span'); sp.className = 'wh-delta '+(d>0?'up':'down'); sp.textContent = (d>0?'+':'−')+whFmt(Math.abs(d));
+  el.appendChild(sp); setTimeout(()=>sp.remove(), 1700);
+  el.classList.remove('wh-up','wh-down'); void el.offsetWidth; el.classList.add(d>0?'wh-up':'wh-down');
+}
+function whWhenIdle(fn){ if(!W.busy && !W.q.length) fn(); else W.whenIdle = fn; }
+
+/* banner overlay: lives outside the app's render so a redraw never wipes it */
+function whOverlay(){
+  let o = document.getElementById('whOverlay');
+  if(!o){ o = document.createElement('div'); o.id = 'whOverlay'; document.body.appendChild(o); }
+  const r = document.getElementById('mainDartboardWrap'), b = r ? r.getBoundingClientRect() : null;
+  if(b && b.width>50){ o.style.left = b.left+'px'; o.style.top = b.top+'px'; o.style.width = b.width+'px'; o.style.height = b.height+'px'; }
+  else { o.style.left = '10%'; o.style.top = '15%'; o.style.width = '60%'; o.style.height = '60%'; }
+  return o;
+}
+function whShowBanner(ev){
+  const o = whOverlay();
+  o.className = 'show '+(ev.tone||'neutral');
+  o.innerHTML = `<div class="whcard"><div class="whk">${ev.kicker||''}</div><div class="whbig">${ev.big}</div><div class="whsub">${ev.sub||''}</div></div>`;
+  whFx(ev);
+}
+function whHideBanner(){ const o = document.getElementById('whOverlay'); if(o){ o.className = ''; o.innerHTML = ''; } const r = document.getElementById('whRays'); if(r) r.remove(); }
+function whFx(ev){
+  try{
+    if(ev.sfx) whSfx(ev.sfx);
+    else if(ev.tone==='good') whSfx('good'); else if(ev.tone==='bad') whSfx('bad'); else if(ev.tone==='wild') whSfx('wild'); else if(ev.tone==='wager') whSfx('wager');
+    if(ev.fx==='jackpot') whCelebrate(3); else if(ev.fx==='big') whCelebrate(2); else if(ev.tone==='good') whCelebrate(1);
+    else if(ev.tone==='bad'){ whShake(); whVig('red'); }
+    else if(ev.tone==='wager'){ whVig('gold'); whRays(); }
+  }catch(e){}
+}
+async function whReel(ev, gen){
+  const o = whOverlay(); o.className = 'show wild';
+  o.innerHTML = `<div class="whcard"><div class="whk">${ev.kicker}</div><div class="whbig" id="whReelBig">?</div><div class="whsub">Revealing…</div></div>`;
+  const big = document.getElementById('whReelBig'), steps = 16;
+  for(let i=0;i<steps;i++){
+    const it = i===steps-1 ? ev.items[ev.final] : ev.items[(Math.random()*ev.items.length)|0];
+    big.textContent = it.label; o.className = 'show reel '+it.tone; whSfx('tick');
+    await whSleep(i===steps-1 ? 450 : 35+i*i*.9, gen);
+  }
+  whHideBanner();
+}
+function whSpin(ev, gen){
+  whSfx('whoosh');
+  return new Promise((res,rej)=>{
+    const dur = 3200*whSpeed(), total = 1080, swapAt = .38; let swapped = false, lastK = -1, lastT = 0; const t0 = performance.now();
+    W.spinning = true;
+    const swap = ()=>{ swapped = true; W.disp = {layout:ev.layout, wager:!!ev.wager}; try{ render(); }catch(e){} };
+    (function f(now){
+      if(gen!==W.gen){ rej('cancel'); return; }
+      const t = Math.min(1, (now-t0)/dur), th = total*(1-Math.pow(1-t,3));
+      if(!swapped && t>=swapAt) swap();
+      const k = Math.floor(th/18); if(k!==lastK && now-lastT>34 && t<1){ lastK = k; lastT = now; whSfx('tick'); }
+      W.theta = th; whApplyTheta();
+      if(t<1) requestAnimationFrame(f);
+      else { if(!swapped) swap(); W.theta = 0; W.spinning = false; whApplyTheta(); res(); }
+    })(t0);
+  });
+}
+function whApplyTheta(){
+  const g = document.getElementById('whPrize'); if(!g) return;
+  g.setAttribute('transform', `rotate(${W.theta} ${BOARD_CX} ${BOARD_CY})`);
+  document.querySelectorAll('.wh-lab').forEach(el=>{
+    const i = +el.getAttribute('data-i'), a = -9+i*18+WEDGE_ROTATION+9+W.theta, p = polar(BOARD_CX, BOARD_CY, (R_TRIPLE_OUT+R_DOUBLE_IN)/2, a);
+    el.setAttribute('transform', `translate(${p[0]} ${p[1]})`);
+  });
+  const L = document.getElementById('whLabs'); if(L) L.setAttribute('opacity', (W.spinning && W.theta>20 && W.theta<760) ? '.25' : '1');
+}
+/* sound: the app's own effects, plus a few little synth tones so the wheel feels like a game show */
+let _whAC = null;
+function whTone(f, d, type, v, delay, slide){
+  try{
+    if(typeof soundMuted==='function' && soundMuted()) return;
+    if(!_whAC) _whAC = new (window.AudioContext||window.webkitAudioContext)();
+    if(_whAC.state==='suspended') _whAC.resume();
+    const t = _whAC.currentTime+(delay||0), o = _whAC.createOscillator(), g = _whAC.createGain(), vol = (v||.1)*sndVol('volSfx',0.8);
+    o.type = type||'sine'; o.frequency.setValueAtTime(f, t); if(slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, f+slide), t+d);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t+d); o.connect(g); g.connect(_whAC.destination); o.start(t); o.stop(t+d+.03);
+  }catch(e){}
+}
+function whArp(n, type, v, step, len){ n.forEach((f,i)=>whTone(f, len||.2, type, v, i*(step||.08))); }
+function whSfx(k){
+  if(k==='tick') whTone(700+Math.random()*500, .035, 'square', .035);
+  else if(k==='whoosh') whTone(300, .5, 'sawtooth', .05, 0, 900);
+  else if(k==='good') whArp([523,659,784,1047], 'triangle', .13);
+  else if(k==='big') whArp([523,659,784,1047,1319,1568], 'triangle', .15, .07, .25);
+  else if(k==='bad') whArp([392,330,262,196], 'sawtooth', .09, .12, .26);
+  else if(k==='wild') whArp([440,554,659,880], 'sine', .12, .07);
+  else if(k==='wager'){ [0,.18,.36].forEach(d=>whTone(110, .3, 'sawtooth', .14, d)); whTone(220, 1.4, 'sawtooth', .06, .55, 880); }
+  else if(k==='turn'){ whTone(523, .14, 'triangle', .13); whTone(784, .22, 'triangle', .13, .12); }
+  else if(k==='coin'){ whTone(1319, .08, 'square', .06); whTone(1760, .22, 'square', .06, .07); }
+  else if(k==='thud'){ whTone(170, .2, 'sine', .3, 0, -100); }
+}
+/* effects: confetti and coins on a canvas over the whole screen, board shake, edge flash, sunburst rays */
+function whCanvas(){
+  let c = document.getElementById('whFx');
+  if(!c){ c = document.createElement('canvas'); c.id = 'whFx'; document.body.appendChild(c); }
+  if(c.width!==innerWidth || c.height!==innerHeight){ c.width = innerWidth; c.height = innerHeight; }
+  return c;
+}
+function whEmitParts(n, o){
+  const r = document.getElementById('mainDartboardWrap'), b = r ? r.getBoundingClientRect() : {left:innerWidth*.2, top:innerHeight*.2, width:innerWidth*.5, height:innerHeight*.5};
+  o = Object.assign({x:b.left+b.width/2, y:b.top+b.height/2, spread:6.28, angle:-1.57, speed:[5,13], kind:'confetti', colors:['#CC9A3D','#F2ECDC','#7fe0a0','#E07A5F','#6fb7e9','#F2C14E']}, o||{});
+  for(let i=0;i<n;i++){
+    const a = o.angle+(Math.random()-.5)*o.spread, sp = o.speed[0]+Math.random()*(o.speed[1]-o.speed[0]);
+    W.fx.push({x:o.x, y:o.y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp, life:70+Math.random()*60, r:Math.random()*6.28, vr:(Math.random()-.5)*.4, w:6+Math.random()*7, h:4+Math.random()*4, c:o.colors[(Math.random()*o.colors.length)|0], kind:o.kind});
+  }
+  if(!W.fxRun){ W.fxRun = true; requestAnimationFrame(whFxLoop); }
+}
+function whFxLoop(){
+  const c = whCanvas(), x = c.getContext('2d'); x.clearRect(0,0,c.width,c.height);
+  W.fx = W.fx.filter(p=>p.life>0 && p.y<c.height+40);
+  for(const p of W.fx){
+    p.vy += .25; p.vx *= .992; p.x += p.vx; p.y += p.vy; p.r += p.vr; p.life--;
+    x.globalAlpha = Math.min(1, p.life/30); x.save(); x.translate(p.x, p.y); x.rotate(p.r);
+    if(p.kind==='coin'){ x.fillStyle = '#E9B949'; x.strokeStyle = '#8a6a24'; x.lineWidth = 1.3; x.beginPath(); x.ellipse(0, 0, 8, Math.abs(Math.cos(p.r*1.4))*8+1, 0, 0, 6.28); x.fill(); x.stroke(); }
+    else { x.fillStyle = p.c; x.fillRect(-p.w/2, -p.h/2, p.w, p.h); }
+    x.restore();
+  }
+  x.globalAlpha = 1;
+  if(W.fx.length) requestAnimationFrame(whFxLoop); else { W.fxRun = false; x.clearRect(0,0,c.width,c.height); }
+}
+function whCelebrate(l){
+  const r = document.getElementById('mainDartboardWrap'), b = r ? r.getBoundingClientRect() : {left:0, top:0, width:innerWidth, height:innerHeight};
+  whEmitParts(l>=2?90:42, {spread:2.8, speed:[6,13]});
+  if(l>=2){ whEmitParts(26, {kind:'coin', spread:3, speed:[6,13]}); whSfx('coin'); }
+  if(l>=3) [250,550,900,1300].forEach(t=>setTimeout(()=>{
+    whEmitParts(60, {x:b.left, y:b.top+b.height, angle:-1.1, spread:.9, speed:[10,17]}); whEmitParts(60, {x:b.left+b.width, y:b.top+b.height, angle:-2.05, spread:.9, speed:[10,17]});
+    whEmitParts(24, {kind:'coin', speed:[5,12]}); whSfx('coin');
+  }, t));
+}
+function whShake(){ const w = document.getElementById('mainDartboardWrap'); if(!w) return; w.classList.remove('wh-shake'); void w.offsetWidth; w.classList.add('wh-shake'); }
+function whVig(c){
+  let v = document.getElementById('whVig'); if(!v){ v = document.createElement('div'); v.id = 'whVig'; document.body.appendChild(v); }
+  v.className = c; void v.offsetWidth; v.className = c+' go';
+}
+function whRays(){
+  const r = document.getElementById('mainDartboardWrap'); if(!r) return;
+  let e = document.getElementById('whRays'); if(e) e.remove();
+  e = document.createElement('div'); e.id = 'whRays'; const b = r.getBoundingClientRect();
+  e.style.cssText = `left:${b.left-b.width*.09}px;top:${b.top-b.height*.09}px;width:${b.width*1.18}px;height:${b.height*1.18}px;`;
+  document.body.appendChild(e);
+}
+
+/* ================= game state ================= */
+function startWheelSession(playerIds, opts){
+  const s = startWarSession(playerIds, Object.assign({}, opts||{}, {ringMode:'all', bullMode:'separate', lockMode:'off'}));
+  s.variant = 'wheel';
+  const rounds = [3,5,7,10].includes(+opts.whRounds) ? +opts.whRounds : 5;
+  const bank0 = [250,500,1000].includes(+opts.whBank) ? +opts.whBank : 500;
+  s.participants.forEach(p=>{ p.bank = bank0; p.score = bank0; });
+  s.wh = {rounds, blind:!!opts.whBlind, jackpot:500, pot:0, allowed:3, used:0, onBoard:0, board:'main', layout:null, wlayout:null, rev:{}, wrev:{},
+          wagerUsed:false, ended:false, final:false, order:s.participants.map((_,i)=>i), pos:0, start:bank0};
+  s.currentIdx = s.wh.order[0];
+  whBeginTurn(s, true);
+  W._base = null;
+  return s;
+}
+function whOrderFor(s){
+  const idx = s.participants.map((_,i)=>i);
+  if(s.round===s.wh.rounds) idx.sort((a,b)=>s.participants[a].bank - s.participants[b].bank);   // last place throws first in the final round
+  return idx;
+}
+function whBeginTurn(s, first){
+  const wh = s.wh;
+  wh.final = s.round===wh.rounds;
+  wh.pot = 0; wh.allowed = 3; wh.used = 0; wh.onBoard = 0; wh.board = 'main'; wh.wlayout = null; wh.wagerUsed = false; wh.ended = false; wh.rev = {}; wh.wrev = {};
+  wh.jackpot += wh.final ? 100 : 50;
+  wh.layout = whCreateLayout(wh.final);
+  if(first) return;
+  if(wh.final && wh.pos===0) whSay(s, 'wager', 'Last round', 'FINAL ROUND', 'Double prizes. More Bankrupts. Riskier wagers. Last place throws first.', 3200, null, 'wager');
+  whEmit(s, {k:'spin', layout:JSON.parse(JSON.stringify(wh.layout)), wager:false});
+}
+function whAdvance(s){
+  const wh = s.wh;
+  wh.pos++;
+  if(wh.pos>=s.participants.length){
+    s.round++; wh.pos = 0;
+    if(s.round>wh.rounds){
+      s.round = wh.rounds;
+      const banks = s.participants.map(p=>p.bank), best = Math.max.apply(null, banks);
+      s.complete = true; s.finalCounts = banks; s.participants.forEach(p=>{ p.score = p.bank; });
+      const winners = s.participants.filter(p=>p.bank===best);
+      if(winners.length===1){ s.winnerId = winners[0].playerId; s.tied = null; } else { s.winnerId = null; s.tied = winners.map(p=>p.playerId); }
+      return;
+    }
+    wh.order = whOrderFor(s);
+  }
+  s.currentIdx = wh.order[wh.pos];
+  whBeginTurn(s, false);
+}
+function wheelEndTurn(s, wsnap){
+  s.participants[s.currentIdx].lastTurnDarts = s.currentTurnDarts.map(d=>d.label);
+  s.turnHistory.push({participantIdx:s.currentIdx, darts:s.currentTurnDarts, wsnap:wsnap||null});
+  s.currentTurnDarts = []; s.turnHitPoints = [];
+  if(!s.complete) whAdvance(s);
+}
+function whForceNext(s){
+  const wsnap = whSnap(s), wh = s.wh, p = s.participants[s.currentIdx];
+  if(wh.board==='wager'){ wh.board = 'main'; }
+  if(wh.pot>0){ p.bank += wh.pot; wh.pot = 0; }
+  whCancel();
+  wheelEndTurn(s, wsnap);
+  if(s.complete){ finishWarGame(s); return; }
+  s.participants.forEach(x=>{ x.score = x.bank; });
+}
+/* a real takeout in the middle of a wheel turn: the dart count is app-side, so a pull is only a reload */
+function whOnTakeout(s){
+  s.wh.onBoard = 0; s.turnHitPoints = []; state.pendingHitPoint = null;
+  render();
+}
+function whPullInfo(s){
+  /* what the screen should say about pulling darts, or null */
+  if(!s || s.variant!=='wheel' || s.complete || !state.settings.dartsCallerCameraMode) return null;
+  const pid = s.participants[s.currentIdx].playerId;
+  if(isBotPlayerId(pid)) return null;
+  if(cameraPendingTurnEnd) return 'handover';
+  const wh = s.wh;
+  if(wh.onBoard>=3) return wh.board==='wager' ? 'wager' : 'reload';
+  return null;
+}
+
+/* ================= a dart lands ================= */
+function wheelApplyDart(s, num, segType){
+  state.pendingHitRing = null;
+  const wh = s.wh, p = s.participants[s.currentIdx], snap = whSnap(s);
+  if(!_callerMute && !W.busy && !W.q.length){ const D0 = whDisp(s); W.disp = {layout:JSON.parse(JSON.stringify(D0.layout)), wager:D0.wager}; }   // keep showing the board as it was until the pop-ups catch up
+  const q = (window._whReplayQ && window._whReplayQ.length) ? window._whReplayQ.shift().slice() : null;
+  _whCur = {rec:[], src:q};
+  const wager = wh.board==='wager';
+  const miss = segType==='miss';
+  let kind, o, mult = 1;
+  if(miss){ kind = 'miss'; }
+  else if(num==='B'){ kind = segType==='bull' ? 'ibull' : 'obull'; }
+  else { kind = 'wedge'; mult = {single:1, double:2, triple:3}[segType] || 1; o = (wager ? wh.wlayout : wh.layout)[num]; }
+  const label = miss ? 'Miss' : num==='B' ? (segType==='bull'?'Inner Bull':'Outer Bull') : fullDartLabel(num, segType);
+  const d = {label, key: miss ? null : String(num), hitTarget:!miss, wh:true, snap, wager};
+  s.currentTurnDarts.push(d);
+  if(kind==='wedge'){ (wager ? wh.wrev : wh.rev)[num] = true; }
+  wh.onBoard++;
+  if(wager){
+    wh.board = 'main'; wh.wagerUsed = true;
+    const wo = kind==='miss' ? {type:'none'} : kind==='ibull' ? {type:'wjackpot'} : kind==='obull' ? {type:'dbl'} : o;
+    whResolveWager(s, wo, p);
+    whSay(s, 'neutral', 'Wager over', 'BACK TO YOUR BOARD', 'Same prizes, same wedges', 1300, null, 'turn');
+    whEmit(s, {k:'spin', layout:JSON.parse(JSON.stringify(wh.layout)), wager:false});
+  } else {
+    wh.used++;
+    if(kind==='miss'){ whSay(s, 'neutral', 'Off the board', 'MISS', 'No score', 900, null, 'none'); }
+    else if(kind==='ibull') whInnerBull(s, p, 'Inner bull');
+    else if(kind==='obull') whBigSpin(s, p);
+    else whResolveMain(s, o, mult, segType, p);
+  }
+  const over = wh.ended || (wh.used>=wh.allowed && wh.board==='main');
+  if(over){
+    wh.ended = true;
+    if(wh.pot>0){ const b = wh.pot; p.bank += b; wh.pot = 0; whSay(s, 'good', 'Turn over', 'Banked '+whFmt(b), plainPlayerName(p.playerId)+' now has '+whFmt(p.bank), 1400, b>=1000?'big':null); }
+  }
+  s.participants.forEach(x=>{ x.score = x.bank; });
+  d.rng = _whCur.rec; _whCur = null;
+  if(!W.busy && !W.q.length) W.disp = null;
+  return {turnOver: over, ann:{type:'hit', key:d.key, num, segType, lockedNow:false}};
+}
+
+function whResolveMain(s, o, mult, segType, p){
+  const wh = s.wh, nm = plainPlayerName(p.playerId), rk = mult===2 ? 'Double ring ×2' : mult===3 ? 'Triple ring ×3' : '';
+  const F = wh.final ? 2 : 1;
+  switch(o.type){
+    case 'cash': { const a = o.amt*mult; wh.pot += a; whSay(s, 'good', rk||'Cash', '+'+whFmt(a), 'Turn pot '+whFmt(wh.pot), 1100, a>=900?'big':null); return; }
+    case 'bankrupt': {
+      const lost = wh.pot, pen = Math.min(p.bank, ({2:50,3:100}[mult]||0)*F);
+      wh.pot = 0; p.bank -= pen; wh.jackpot += lost+pen; wh.ended = true;
+      whSay(s, 'bad', rk||'Oh no', 'BANKRUPT', (lost?'Lost the '+whFmt(lost)+' pot':'Nothing in the pot yet')+(pen?' and '+whFmt(pen)+' from the bank':'')+'. It all goes to the Jackpot.', 1900); return;
+    }
+    case 'lose': { wh.ended = true; whSay(s, 'bad', 'Lose a turn', 'LOSE TURN', wh.pot?'You keep the '+whFmt(wh.pot)+' pot':'Pass the darts', 1500); return; }
+    case 'free': { wh.allowed++; whSay(s, 'good', 'Bonus', 'FREE DART', 'One extra dart this turn', 1200); return; }
+    case 'double': { wh.pot *= 2; whSay(s, 'wild', 'Pot ×2', whFmt(wh.pot), 'Your turn pot just doubled', 1300); return; }
+    case 'used': { whSay(s, 'neutral', 'Wager wedge', 'USED', 'Only one wager per turn', 900); return; }
+    case 'wager': return whStartWager(s, p);
+    case 'mystery': return whMysteryMain(s, p, mult, rk, F);
+  }
+}
+function whInnerBull(s, p, kicker){
+  const wh = s.wh, j = wh.jackpot; p.bank += j; wh.jackpot = 200;
+  whSay(s, 'wild', kicker, 'JACKPOT', plainPlayerName(p.playerId)+' wins '+whFmt(j), 2400, 'jackpot');
+}
+function whBigSpin(s, p){
+  const wh = s.wh, others = s.participants.filter(x=>x!==p);
+  whSay(s, 'wild', 'Outer bull', 'BIG SPIN', 'Drawing a wild event…', 1200);
+  const ev = Math.floor(whR()*6);
+  if(ev===0){ let t = 0; others.forEach(x=>{ const m = Math.min(100, x.bank); x.bank -= m; t += m; }); p.bank += t; whSay(s, 'good', 'Big Spin', '+'+whFmt(t), 'Everyone else pays you $100', 1700, 'big'); }
+  else if(ev===1){ const v = others[Math.floor(whR()*others.length)]; const t = p.bank; p.bank = v.bank; v.bank = t; whSay(s, 'wild', 'Big Spin', 'SWAP', plainPlayerName(p.playerId)+' and '+plainPlayerName(v.playerId)+' trade banks', 1800); }
+  else if(ev===2){ wh.pot += 600; whSay(s, 'good', 'Big Spin', '+$600', 'Added to your turn pot', 1500); }
+  else if(ev===3){ const m = Math.min(300, p.bank); p.bank -= m; wh.jackpot += m; whSay(s, 'bad', 'Big Spin', '−'+whFmt(m), 'Taken from your bank, into the Jackpot', 1600); }
+  else if(ev===4){ wh.allowed += 2; whSay(s, 'good', 'Big Spin', '2 FREE DARTS', 'Two extra darts this turn', 1500); }
+  else { wh.pot *= 3; whSay(s, 'wild', 'Big Spin', 'POT ×3', 'Your turn pot is now '+whFmt(wh.pot), 1600); }
+}
+function whLeader(list){ return list.slice().sort((a,b)=>b.bank-a.bank)[0]; }
+function whMysteryMain(s, p, mult, rk, F){
+  const wh = s.wh, T = WH_MYST_MAIN, idx = Math.floor(whR()*T.length), it = T[idx], others = s.participants.filter(x=>x!==p);
+  whEmit(s, {k:'reel', items:T, final:idx, kicker:rk||'Mystery wedge'});
+  const say = (tone, big, sub, ms, fx)=>whSay(s, tone, 'Mystery wedge', big, sub, ms, fx);
+  switch(it.id){
+    case 'bank1000': { const a = 1000*mult*F; p.bank += a; return say('good', '+'+whFmt(a), 'Straight into your bank', 1700, 'big'); }
+    case 'pot600': { const a = 600*mult*F; wh.pot += a; return say('good', '+'+whFmt(a), 'Added to your turn pot ('+whFmt(wh.pot)+')', 1600, 'big'); }
+    case 'pot3': { wh.pot *= 3; return say('good', 'POT ×3', 'Your turn pot is now '+whFmt(wh.pot), 1600, 'big'); }
+    case 'steal300': { const v = whLeader(others), a = Math.min(v.bank, 300*mult*F); v.bank -= a; p.bank += a; return say('good', 'STEAL '+whFmt(a), 'Taken from '+plainPlayerName(v.playerId), 1700); }
+    case 'free2': { wh.allowed += 2; return say('good', '2 FREE DARTS', 'Two extra darts this turn', 1500); }
+    case 'jackhalf': { const a = Math.floor(wh.jackpot/2/5)*5; wh.jackpot -= a; p.bank += a; return say('good', '+'+whFmt(a), 'Half the Jackpot', 1800, 'big'); }
+    case 'half': { const a = Math.floor(p.bank/2); p.bank -= a; wh.jackpot += a; return say('bad', '−'+whFmt(a), 'Half your bank goes to the Jackpot', 1800); }
+    case 'bankrupt': { const lost = wh.pot; wh.jackpot += lost; wh.pot = 0; wh.ended = true; return say('bad', 'BANKRUPT', lost?'The '+whFmt(lost)+' pot goes to the Jackpot':'Nothing in the pot yet', 1900); }
+    case 'payall': { let t = 0; const per = 150*F; others.forEach(x=>{ const m = Math.min(per, p.bank); p.bank -= m; x.bank += m; t += m; }); return say('bad', '−'+whFmt(t), 'You pay every other player '+whFmt(per), 1800); }
+    case 'lose': { wh.ended = true; return say('bad', 'LOSE TURN', wh.pot?'You keep the '+whFmt(wh.pot)+' pot':'Pass the darts', 1500); }
+  }
+}
+function whStartWager(s, p){
+  const wh = s.wh;
+  if(wh.wagerUsed){ whSay(s, 'neutral', 'Wager wedge', 'USED', 'Only one wager per turn', 900); return; }
+  wh.wagerUsed = true;
+  Object.keys(wh.layout).forEach(n=>{ if(wh.layout[n].type==='wager') wh.layout[n] = {type:'used'}; });
+  if(p.bank<=0){ whSay(s, 'neutral', 'Wager wedge', 'NOTHING TO WAGER', plainPlayerName(p.playerId)+' has $0 in the bank, so the wager is skipped', 2000); return; }
+  wh.wlayout = whCreateWagerLayout(s, p); wh.board = 'wager'; wh.wrev = {};
+  whSay(s, 'wager', 'Wager wedge', 'WAGER!', plainPlayerName(p.playerId)+' is going all in on '+whFmt(p.bank), 2100, null, 'none');
+  whEmit(s, {k:'spin', layout:JSON.parse(JSON.stringify(wh.wlayout)), wager:true});
+}
+function whMysteryWager(s, p){
+  const wh = s.wh, T = WH_MYST_WAGER, idx = Math.floor(whR()*T.length), it = T[idx], others = s.participants.filter(x=>x!==p), b0 = p.bank;
+  const nm = plainPlayerName(p.playerId);
+  whEmit(s, {k:'reel', items:T, final:idx, kicker:'Mystery wedge'});
+  const say = (tone, big, sub, ms, fx)=>whSay(s, tone, 'Mystery wedge', big, sub, ms, fx);
+  switch(it.id){
+    case 'x4': case 'x3': { const m = it.id==='x4'?4:3, g = p.bank*(m-1); p.bank += g; return say('good', 'BANK ×'+m, '+'+whFmt(g)+'. '+nm+' now has '+whFmt(p.bank), 2400, 'jackpot'); }
+    case 'robLead': { const v = whLeader(others), a = Math.min(v.bank, whR5(v.bank*.4)); v.bank -= a; p.bank += a; return say('good', 'ROB '+plainPlayerName(v.playerId).toUpperCase(), '+'+whFmt(a)+', 40% of the leader\'s bank', 2100, 'big'); }
+    case 'swapLead': { const all = s.participants.slice().sort((a,b)=>b.bank-a.bank), v = all[0]===p ? all[all.length-1] : all[0]; const t = p.bank; p.bank = v.bank; v.bank = t; return say(p.bank>=b0?'good':'bad', 'SWAP', nm+' now has '+whFmt(p.bank)+', '+plainPlayerName(v.playerId)+' has '+whFmt(v.bank), 2100, p.bank>=b0?'big':null); }
+    case 'jack': { const j = wh.jackpot; p.bank += j; wh.jackpot = 200; return say('good', 'JACKPOT', '+'+whFmt(j)+'. '+nm+' now has '+whFmt(p.bank), 2400, 'jackpot'); }
+    case 'half': { const a = Math.floor(p.bank/2); p.bank -= a; wh.jackpot += a; return say('bad', 'LOSE HALF', '−'+whFmt(a)+' to the Jackpot', 2000); }
+    case 'loseall': { const a = p.bank; p.bank = 0; wh.jackpot += a; return say('bad', 'LOST IT ALL', '−'+whFmt(a)+' to the Jackpot', 2300); }
+    case 'payall': { let t = 0; others.forEach(x=>{ const m = Math.min(p.bank, whR5(b0*.2)); p.bank -= m; x.bank += m; t += m; }); return say('bad', '−'+whFmt(t), '20% of your bank to each other player', 2000); }
+  }
+}
+function whResolveWager(s, o, p){
+  const wh = s.wh, others = s.participants.filter(x=>x!==p), b0 = p.bank, nm = plainPlayerName(p.playerId);
+  const nameOf = x=>plainPlayerName(x.playerId);
+  switch(o.type){
+    case 'dbl': case 'tpl': { const m = o.type==='dbl'?2:3, g = p.bank*(m-1); p.bank += g; return whSay(s, 'good', 'Wager won', 'BANK ×'+m, '+'+whFmt(g)+'. '+nm+' now has '+whFmt(p.bank), 2300, m===3?'jackpot':'big'); }
+    case 'wmys': return whMysteryWager(s, p);
+    case 'swap': { const v = s.participants[o.idx]; const t = p.bank; p.bank = v.bank; v.bank = t; return whSay(s, p.bank>=b0?'good':'bad', 'Swap', 'SWAP', nm+' now has '+whFmt(p.bank)+', '+nameOf(v)+' has '+whFmt(v.bank), 2100); }
+    case 'robone': { const v = s.participants[o.idx], a = Math.min(v.bank, whR5(v.bank*.25)); v.bank -= a; p.bank += a; return a ? whSay(s, 'good', 'Rob '+nameOf(v), '+'+whFmt(a), 'A quarter of '+nameOf(v)+'\'s bank', 1900) : whSay(s, 'neutral', 'Rob '+nameOf(v), 'NOTHING', nameOf(v)+' has nothing to take', 1500); }
+    case 'robAll': { let t = 0; others.forEach(x=>{ const m = Math.min(x.bank, whR5(x.bank*.1)); x.bank -= m; t += m; }); p.bank += t; return whSay(s, t?'good':'neutral', 'Rob all', t?'+'+whFmt(t):'NOTHING', '10% of every other bank', 1900); }
+    case 'tax': { let t = 0; others.forEach(x=>{ const m = Math.min(p.bank, whR5(b0*.1)); p.bank -= m; x.bank += m; t += m; }); return whSay(s, t?'bad':'neutral', 'Pay all', t?'−'+whFmt(t):'NOTHING', '10% of your bank to each other player', 1900); }
+    case 'half': { const a = Math.floor(p.bank/2); p.bank -= a; wh.jackpot += a; return whSay(s, 'bad', 'Wager lost', 'BANK ÷2', '−'+whFmt(a)+' to the Jackpot. '+nm+' keeps '+whFmt(p.bank), 2000); }
+    case 'loseall': { const a = p.bank; p.bank = 0; wh.jackpot += a; return whSay(s, 'bad', 'Wager lost', 'LOST IT ALL', '−'+whFmt(a)+' to the Jackpot', 2300); }
+    case 'wjackpot': { const j = wh.jackpot; p.bank += j; wh.jackpot = 200; return whSay(s, 'good', 'Inner bull', 'JACKPOT', '+'+whFmt(j)+'. '+nm+' now has '+whFmt(p.bank), 2600, 'jackpot'); }
+    default: return whSay(s, 'neutral', 'Wager', 'NO CHANGE', nm+' keeps '+whFmt(p.bank), 1600);
+  }
+}
+
+/* ================= bots ================= */
+function whBotTarget(s){
+  const wh = s.wh, me = s.participants[s.currentIdx];
+  const pickNum = ()=>({num:WH_ORDER[Math.floor(Math.random()*20)], seg:'single'});
+  if(wh.blind) return pickNum();
+  const wager = wh.board==='wager', L = wager ? wh.wlayout : wh.layout;
+  const val = o=>{
+    if(wager){
+      const t = {tpl:6, dbl:5, wmys:4, robAll:3, robone:3, none:0, tax:-1, half:-3, loseall:-6}[o.type];
+      if(t!==undefined) return t;
+      if(o.type==='swap') return s.participants[o.idx].bank>me.bank ? 5 : -2;
+      return 0;
+    }
+    return o.type==='cash' ? o.amt : (o.type==='double'||o.type==='free'||o.type==='wager') ? 240 : o.type==='mystery' ? 150 : o.type==='bankrupt' ? -900 : 0;
+  };
+  const ranked = WH_ORDER.map(n=>[n, val(L[n])]).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  return {num: ranked[Math.floor(Math.random()*ranked.length)][0], seg:'single'};
+}
+
+/* ================= drawing ================= */
+function whDisp(s){
+  if(W.disp) return W.disp;
+  const wh = s.wh;
+  return wh.board==='wager' ? {layout:wh.wlayout, wager:true} : {layout:wh.layout, wager:false};
+}
+function whShade(hex, f){
+  const n = parseInt(hex.slice(1),16), r=(n>>16)&255, g=(n>>8)&255, b=n&255;
+  return '#'+[r*f, g*f, b*f].map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+}
+function whLabelLines(o){
+  const nm = o.name ? String(o.name).toUpperCase() : '';
+  const nfs = Math.max(8, Math.min(12, 46/Math.max(1, nm.length)/.62));
+  switch(o.type){
+    case 'cash': return [['$'+o.amt, o.amt>=1000?15:17]];
+    case 'bankrupt': return [['BANK',12],['RUPT',12]];
+    case 'lose': return [['LOSE',12],['TURN',12]];
+    case 'free': return [['FREE',12],['DART',12]];
+    case 'wager': return [['WAGER',11.5]];
+    case 'used': return [['WAGER',10],['USED',10]];
+    case 'double': return [['POT',12],['×2',16]];
+    case 'mystery': case 'wmys': return [['?',34]];
+    case 'dbl': return [['BANK',12],['×2',16]];
+    case 'tpl': return [['BANK',12],['×3',16]];
+    case 'swap': return [['SWAP',12],[nm, nfs]];
+    case 'robone': return [['ROB',12],[nm, nfs]];
+    case 'robAll': return [['ROB',12],['ALL',12]];
+    case 'tax': return [['PAY',12],['ALL',12]];
+    case 'half': return [['BANK',12],['÷2',16]];
+    case 'loseall': return [['LOSE',12],['ALL',12]];
+    case 'none': return [['NO',12],['CHANGE',9.5]];
+  }
+  return [];
+}
+function whBoardSvg(s){
+  const cx = BOARD_CX, cy = BOARD_CY, canvas = BOARD_CANVAS, D = whDisp(s), wh = s.wh;
+  const rev = D.wager ? wh.wrev : wh.rev, gap = 1.2, rm = (R_TRIPLE_OUT+R_DOUBLE_IN)/2;
+  let fills = '', labs = '', nums = '';
+  const bands = [
+    {r1:R_BULL_OUTER, r2:R_TRIPLE_IN, seg:'single', ring:'inner', sh:1},
+    {r1:R_TRIPLE_IN, r2:R_TRIPLE_OUT, seg:'triple', ring:'inner', sh:.72},
+    {r1:R_TRIPLE_OUT, r2:R_DOUBLE_IN, seg:'single', ring:'outer', sh:1},
+    {r1:R_DOUBLE_IN, r2:R_DOUBLE_OUT, seg:'double', ring:'outer', sh:.72},
+  ];
+  for(let i=0;i<20;i++){
+    const num = BOARD_ORDER[i], a1 = -9+i*18+WEDGE_ROTATION, a2 = a1+18, o = D.layout[num];
+    const shown = !wh.blind || rev[num];
+    const base = shown ? WH_T[o.type].c : '#1c2438';
+    bands.forEach(bd=>{
+      fills += `<path d="${wedgePath(cx,cy,bd.r1,bd.r2,a1+gap,a2-gap)}" fill="${bd.sh===1?base:whShade(base,bd.sh)}" stroke="rgba(242,236,220,0.35)" stroke-width="1.2" class="board-seg" data-num="${num}" data-seg="${bd.seg}" data-ring="${bd.ring}" style="cursor:pointer;"/>`;
+    });
+    const mid = (a1+a2)/2, lp = polar(cx,cy,rm,mid);
+    let inner = '';
+    if(shown){
+      const lines = whLabelLines(o);
+      lines.forEach(([txt,fs],k)=>{
+        const y = lines.length===1 ? 0 : (k===0 ? -8 : 8);
+        inner += `<text y="${y}" class="${(o.type==='mystery'||o.type==='wmys')?'wh-q':''}" fill="${WH_T[o.type].t}" font-family="Oswald,sans-serif" font-size="${fs}" font-weight="600" text-anchor="middle" dominant-baseline="central" stroke="rgba(0,0,0,.4)" stroke-width="1.6" paint-order="stroke" style="pointer-events:none;">${txt}</text>`;
+      });
+    }
+    labs += `<g class="wh-lab" data-i="${i}" transform="translate(${lp[0]} ${lp[1]})">${inner}</g>`;
+    const np = polar(cx,cy,R_NUMBER_LABEL,mid);
+    nums += `<text x="${np[0]}" y="${np[1]}" fill="var(--cream)" font-family="Oswald,sans-serif" font-size="25" font-weight="700" text-anchor="middle" dominant-baseline="middle" style="pointer-events:none;">${num}</text>`;
+  }
+  const outerCol = D.wager ? WH_T.dbl.c : '#2c5a42';
+  const bulls = `<circle cx="${cx}" cy="${cy}" r="${R_BULL_OUTER}" fill="${outerCol}" stroke="#F2ECDC" stroke-width="1.6" class="board-seg" data-num="B" data-seg="bullouter" style="cursor:pointer;"/>
+    <circle cx="${cx}" cy="${cy}" r="${R_BULL_INNER}" fill="#B23A3A" stroke="#F2ECDC" stroke-width="1.4" class="board-seg wh-ibull" data-num="B" data-seg="bullinner" style="cursor:pointer;"/>`;
+  const missOuterEdge = R_BEZEL + 22, cropMargin = (canvas - missOuterEdge*2)/2 - 10, viewSize = canvas - cropMargin*2;
+  const mp = polar(cx, cy, missOuterEdge-8, 180);
+  const missLabel = `<text x="${mp[0]}" y="${mp[1]}" fill="rgba(200,206,216,0.35)" font-family="Oswald,sans-serif" font-size="11" font-weight="600" letter-spacing="1" text-anchor="middle" dominant-baseline="middle" style="pointer-events:none;">MISS</text>`;
+  const rim = `<circle cx="${cx}" cy="${cy}" r="${R_DOUBLE_OUT+6}" fill="none" stroke="${D.wager?'#E9B949':'rgba(92,108,96,.9)'}" stroke-width="${D.wager?7:3}" style="pointer-events:none;${D.wager?'filter:drop-shadow(0 0 10px rgba(233,185,73,.9));':''}"/>`;
+  return `<svg viewBox="${cropMargin} ${cropMargin} ${viewSize} ${viewSize}" class="dartboard-svg" onclick="handleBoardClick(event)">
+    <circle class="miss-ring-band" cx="${cx}" cy="${cy}" r="${missOuterEdge}" fill="var(--ink)" onclick="handleMissRingClick(event, 'recordMiss()')"/>
+    <g id="whPrize">${fills}</g>${rim}${bulls}${nums}<g id="whLabs">${labs}</g>${missLabel}
+  </svg>`;
+}
+
+/* ================= right-hand panel ================= */
+const WH_PULL_TEXT = {reload:'Pull your darts to keep throwing.', handover:'Turn over. Pull your darts.', wager:'Pull your darts, then throw your wager dart.'};
+function whHint(s){
+  const wh = s.wh, p = s.participants[s.currentIdx], pid = p.playerId, bot = isBotPlayerId(pid);
+  const pull = whPullInfo(s);
+  if(W.busy && (W.spinning || W.q.length)) return '';
+  if(pull) return WH_PULL_TEXT[pull];
+  if(bot) return plainPlayerName(pid)+' is playing…';
+  if(wh.board==='wager') return 'Wager dart. All-in on '+whFmt(p.bank)+'. Throw!';
+  return wh.blind ? 'Wheel hidden. Throw and see.' : 'Throw at a wedge.';
+}
+function renderWheelPlayerBoxes(s){
+  const wh = s.wh, shown = W.shown;
+  const bank = i => shown ? shown.banks[i] : s.participants[i].bank;
+  const jack = shown ? shown.jackpot : wh.jackpot, pot = shown ? shown.pot : wh.pot;
+  const boxes = s.participants.map((p,i)=>{
+    const cur = i===s.currentIdx && !s.complete;
+    let body = '';
+    if(cur){
+      const pips = wh.board==='wager'
+        ? `<span class="wh-pip wager"></span><span class="wh-pt">wager dart</span>`
+        : Array.from({length:wh.allowed}, (_,k)=>`<span class="wh-pip${k<wh.used?' used':''}"></span>`).join('') + `<span class="wh-pt">${Math.max(0, wh.allowed-wh.used)} left</span>`;
+      body = `<div class="ps-body wh-body"><div class="wh-row"><div class="wh-pips">${pips}</div><div class="wh-pot">Pot <b>${whFmt(pot)}</b></div></div><div class="wh-ins">${whHint(s)}</div></div>`;
+    }
+    return `<div class="player-section ${cur?'active':'collapsed'}" id="whp${i}">
+      <div class="ps-header">
+        <div class="ps-avatar" style="background:${warColorFor(s,i)}; color:#1c1c1c;">${playerEmojiOrInitials(p.playerId)}</div>
+        <div class="ps-name">${plainPlayerName(p.playerId)}</div>
+        <div class="ps-score wh-bank" style="color:${warColorFor(s,i)};">${whFmt(bank(i))}</div>
+      </div>${body}
+    </div>`;
+  }).join('');
+  return `<div class="panel-zone-players">
+    <div class="wh-jack"><span>JACKPOT</span><b>${whFmt(jack)}</b></div>
+    <div class="player-sections">${boxes}</div>
+  </div>`;
+}
+function renderWheelActiveShell(s){
+  if(W.sid!==s){ whCancel(); W.sid=s; W._base=null; }
+  return `${renderGameTopBar(s,'Wheel Darts')}
+  <div class="board-area"><div class="board-wrap" id="mainDartboardWrap">${whBoardSvg(s)}</div></div>
+  ${gameOverlays(s)}${FOOTER_MARKER}<div class="panel-resize-handle" onpointerdown="startPanelResizeDrag(event)"></div>
+  ${renderBoardConfirmLine(s)}
+  ${renderWheelPlayerBoxes(s)}
+  ${renderUnifiedBottomControls(s)}
+  `;
+}
+/* called after every draw: re-apply the spin, show the ribbon and the pull-your-darts prompt */
+function whAfterRender(){
+  const s = state.session, on = !!(s && s.variant==='wheel' && state.screen==='active');
+  if(!on){
+    if(W.busy || W.q.length || W.disp) whCancel();
+    document.body.classList.remove('wh-wager','wh-final');
+    ['whRibbon','whPull'].forEach(id=>{ const e = document.getElementById(id); if(e) e.remove(); });
+    return;
+  }
+  const D = whDisp(s), wh = s.wh, p = s.participants[s.currentIdx];
+  whApplyTheta();
+  document.body.classList.toggle('wh-wager', !!D.wager);
+  document.body.classList.toggle('wh-final', !!wh.final);
+  const wrap = document.getElementById('mainDartboardWrap'); if(!wrap) return;
+  wrap.style.position = 'relative';
+  let rb = document.getElementById('whRibbon');
+  const txt = D.wager ? 'Wager board · all-in on '+whFmt(p.bank) : (wh.final ? 'Final round' : '');
+  if(txt){
+    if(!rb){ rb = document.createElement('div'); rb.id = 'whRibbon'; }
+    if(rb.parentNode!==wrap) wrap.appendChild(rb);
+    rb.textContent = txt; rb.className = D.wager ? 'wager' : 'final';
+  } else if(rb) rb.remove();
+  const pull = whPullInfo(s);
+  let pp = document.getElementById('whPull');
+  if(pull && !(W.busy && W.spinning)){
+    if(!pp){ pp = document.createElement('div'); pp.id = 'whPull'; }
+    if(pp.parentNode!==wrap) wrap.appendChild(pp);
+    pp.innerHTML = `<b>Pull your darts</b><span>${WH_PULL_TEXT[pull]}</span>`;
+  } else if(pp) pp.remove();
+}
+(function(){
+  const css = document.createElement('style');
+  css.textContent = `
+  #whOverlay{position:fixed;z-index:60;display:none;place-items:center;pointer-events:none}
+  #whOverlay.show{display:grid}
+  .whcard{min-width:62%;max-width:90%;padding:16px 22px 18px;border:2px solid var(--cream-dim);border-radius:18px;background:rgba(12,21,18,.94);text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.6);animation:whpop .35s cubic-bezier(.2,1.3,.4,1) backwards}
+  .whk{font:600 13px 'JetBrains Mono',monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--cream-dim)}
+  .whbig{margin:4px 0 2px;font:700 clamp(30px,5.4vw,68px)/1.02 'Oswald',sans-serif;letter-spacing:.03em;color:var(--cream)}
+  .whsub{font-size:clamp(13px,1.5vw,18px);color:var(--cream-dim)}
+  #whOverlay.good .whcard{border-color:#4CAF70;box-shadow:0 0 34px rgba(76,175,112,.45),0 10px 40px rgba(0,0,0,.6)} #whOverlay.good .whbig{color:#7fe0a0}
+  #whOverlay.bad .whcard{border-color:#E0605A;box-shadow:0 0 34px rgba(224,96,90,.5),0 10px 40px rgba(0,0,0,.6);animation:whpop .35s cubic-bezier(.2,1.3,.4,1) backwards,whshk .45s .35s} #whOverlay.bad .whbig{color:#E0605A}
+  #whOverlay.wild .whcard{border-color:var(--brass);box-shadow:0 0 34px rgba(204,154,61,.5),0 10px 40px rgba(0,0,0,.6)} #whOverlay.wild .whbig{color:var(--brass)}
+  #whOverlay.wager .whcard{border-color:#F2C14E;background:rgba(40,28,8,.95);box-shadow:0 0 60px rgba(242,193,78,.7),0 10px 40px rgba(0,0,0,.6)} #whOverlay.wager .whbig{color:#F2C14E;font-size:clamp(44px,8vw,96px);animation:whthrob .55s ease-in-out infinite alternate}
+  #whOverlay.reel .whcard{animation:none}
+  @keyframes whthrob{to{transform:scale(1.08)}}
+  @keyframes whpop{0%{transform:scale(.5);opacity:0}100%{transform:scale(1);opacity:1}}
+  @keyframes whshk{0%,100%{transform:translateX(0)}20%{transform:translateX(-9px)}40%{transform:translateX(8px)}60%{transform:translateX(-6px)}80%{transform:translateX(4px)}}
+  #whFx{position:fixed;left:0;top:0;z-index:70;pointer-events:none}
+  #whVig{position:fixed;inset:0;z-index:65;pointer-events:none;opacity:0}
+  #whVig.red{box-shadow:inset 0 0 160px 40px rgba(224,96,90,.85)} #whVig.gold{box-shadow:inset 0 0 160px 40px rgba(242,193,78,.8)}
+  #whVig.go{animation:whvig .8s ease-out}
+  @keyframes whvig{0%{opacity:1}100%{opacity:0}}
+  #whRays{position:fixed;z-index:55;pointer-events:none;border-radius:50%;background:repeating-conic-gradient(from 0deg,rgba(242,193,78,.4) 0 7deg,transparent 7deg 20deg);-webkit-mask:radial-gradient(circle,#000 0,rgba(0,0,0,.35) 58%,transparent 70%);mask:radial-gradient(circle,#000 0,rgba(0,0,0,.35) 58%,transparent 70%);animation:whrays 6s linear infinite}
+  @keyframes whrays{to{transform:rotate(360deg)}}
+  .wh-shake{animation:whbs .55s}
+  @keyframes whbs{0%,100%{transform:translate(0)}15%{transform:translate(-11px,4px) rotate(-.7deg)}30%{transform:translate(10px,-4px) rotate(.6deg)}45%{transform:translate(-8px,3px)}60%{transform:translate(6px,-2px)}80%{transform:translate(-3px,1px)}}
+  .wh-q{animation:whq 1.7s ease-in-out infinite} @keyframes whq{0%,100%{opacity:.7}50%{opacity:1}}
+  .wh-ibull{animation:whib 1.5s ease-in-out infinite} @keyframes whib{50%{fill:#ff7a70}}
+  #whRibbon{position:absolute;top:-6px;left:50%;transform:translateX(-50%);z-index:5;padding:5px 20px;border-radius:999px;font:700 clamp(12px,1.6vw,17px) 'Oswald',sans-serif;letter-spacing:.14em;text-transform:uppercase;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.55);pointer-events:none}
+  #whRibbon.wager{background:linear-gradient(#e6b850,#b9852a);color:#1b1305} #whRibbon.final{background:linear-gradient(#5a3f0e,#3a2808);color:#F2C14E;border:1px solid #F2C14E}
+  #whPull{position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);z-index:5;display:grid;gap:1px;justify-items:center;max-width:92%;padding:8px 20px;border-radius:14px;background:rgba(12,21,18,.96);border:2px solid var(--brass);text-align:center;pointer-events:none;animation:whpl 1.2s ease-in-out infinite}
+  #whPull b{font:700 clamp(15px,2vw,22px) 'Oswald',sans-serif;letter-spacing:.1em;text-transform:uppercase;color:var(--brass)} #whPull span{font-size:clamp(12px,1.3vw,15px);color:var(--cream-dim)}
+  @keyframes whpl{0%,100%{box-shadow:0 0 0 0 rgba(204,154,61,.7)}50%{box-shadow:0 0 0 10px rgba(204,154,61,0)}}
+  body.wh-wager::before{content:'';position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(ellipse at 35% 45%,rgba(204,154,61,.28),rgba(204,154,61,0) 65%)}
+  .wh-jack{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;padding:7px 12px;border:1px solid var(--brass);border-radius:10px;font:600 12px 'JetBrains Mono',monospace;letter-spacing:.1em;color:var(--cream-dim)}
+  .wh-jack b{font:700 20px 'JetBrains Mono',monospace;color:var(--brass);letter-spacing:0}
+  .wh-body{padding-top:6px}
+  .wh-row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+  .wh-pips{display:flex;gap:6px;align-items:center}
+  .wh-pip{width:14px;height:14px;border-radius:50%;border:2px solid var(--brass)} .wh-pip.used{background:var(--brass)} .wh-pip.wager{border-color:#F2C14E;box-shadow:0 0 8px #F2C14E}
+  .wh-pt{margin-left:6px;font:500 12px 'JetBrains Mono',monospace;color:var(--cream-dim)}
+  .wh-pot{font:500 12px 'JetBrains Mono',monospace;color:var(--cream-dim)} .wh-pot b{font:700 20px 'JetBrains Mono',monospace;color:var(--brass)}
+  .wh-ins{margin-top:6px;font-size:15px;color:var(--cream);min-height:20px}
+  .wh-bank{font-family:'JetBrains Mono',monospace;font-weight:700;font-size:20px}
+  .wh-delta{position:absolute;right:14px;top:-2px;z-index:3;font:700 18px 'JetBrains Mono',monospace;pointer-events:none;animation:whfl 1.6s ease-out forwards;text-shadow:0 2px 6px rgba(0,0,0,.7)}
+  .wh-delta.up{color:#8fe3ab} .wh-delta.down{color:#ff8f89}
+  @keyframes whfl{0%{transform:translateY(8px);opacity:0}15%{opacity:1}100%{transform:translateY(-26px);opacity:0}}
+  .player-section{position:relative}
+  .player-section.wh-up{animation:whup 1.1s} .player-section.wh-down{animation:whdn 1.1s}
+  @keyframes whup{0%{background:rgba(76,175,112,.5)}100%{background:transparent}} @keyframes whdn{0%{background:rgba(224,96,90,.5)}100%{background:transparent}}
+  @media (prefers-reduced-motion:reduce){#whOverlay *,.wh-q,.wh-ibull,#whRays,#whPull{animation:none!important}}
+  `;
+  document.head.appendChild(css);
+})();
 
 /* ========================= CUSTOM GAME ENGINE ========================= */
 function customTargetValue(num){
@@ -5114,6 +5823,9 @@ function recordMissCore(){
   } else if(s.kind==='personalbest'){
     const res = personalBestApplyDart(s, 0, 'miss');
     if(res.turnOver){ personalBestEndTurn(s); if(s.complete) finishPersonalBestGame(s); }
+  } else if(s.kind==='war' && s.variant==='wheel'){
+    const res = wheelApplyDart(s, 0, 'miss');
+    if(res.turnOver){ warEndTurn(s); if(s.complete) finishWarGame(s); }
   } else if(s.kind==='war'){
     warSfx('miss');
     s.currentTurnDarts.push({label:'Miss', key:null, prevOwner:null});
@@ -5234,6 +5946,7 @@ function botChooseX01Target(s){
 // open ones in War, since stealing is core to the game. No smart weighting
 // toward open sections, just genuinely random for maximum unpredictability.
 function botChooseWarTarget(s){
+  if(s.variant==='wheel') return whBotTarget(s);
   if(s.variant==='islands') return islandsBotTarget(s);
   let keys = Object.keys(s.sections);
   if(s.variant==='hmb'){
@@ -5323,7 +6036,7 @@ function scheduleBotDart(isFirstDart){
     resolveBotDartResult(result);
     const s2 = state.session;
     if(!s2 || s2.complete){ if(s2) s2.botTurnScheduled=false; return; }
-    if(s2.currentIdx===beforeIdx && s2.currentTurnDarts.length>beforeDarts && s2.currentTurnDarts.length<3){
+    if(s2.currentIdx===beforeIdx && s2.currentTurnDarts.length>beforeDarts && (s2.variant==='wheel' || s2.currentTurnDarts.length<3)){
       scheduleBotDart(false);
     } else {
       botPullSoon(s2);
@@ -5459,6 +6172,7 @@ function removeDartFromCurrentTurn(index){
   if(s.variant==='wacky') window._wkReplay = s.currentTurnDarts.filter((d,i)=>i!==index && d.key).map(d=>d.wkVal);
   if(s.variant==='slots') window._slReplay = s.currentTurnDarts.filter((d,i)=>i!==index && d.key).map(d=>d.slNew);
   if(s.variant==='islands') window._islReplay = s.currentTurnDarts.filter((d,i)=>i!==index && d.isl).map(d=>d.islPt);
+  if(s.variant==='wheel') window._whReplayQ = s.currentTurnDarts.filter((d,i)=>i!==index).map(d=>d.rng||[]);
   while(s.currentTurnDarts.length>0){
     if(s.kind==='x01') x01Undo(s);
     else if(s.kind==='cricket') cricketUndo(s);
@@ -5469,7 +6183,7 @@ function removeDartFromCurrentTurn(index){
     if(d.segType===undefined) return; // untracked edge case (e.g. an off-number cricket "No Score") — nothing to replay
     if(d.segType==='miss' || d.num===null) recordMiss();
     else dispatchThrow(d.num, d.segType);
-  }); } finally { _callerMute = false; window._wkReplay = null; window._slReplay = null; window._islReplay = null; }
+  }); } finally { _callerMute = false; window._wkReplay = null; window._slReplay = null; window._islReplay = null; window._whReplayQ = null; }
   if(s.turnHitPoints) s.turnHitPoints = s.turnHitPoints.slice(0, s.currentTurnDarts.length);
   if(armFix) scanFix = armFix;
   else if(usingSingleCam() && state.settings.dartsCallerCameraMode){ state.scanFixStatus = 'No fix sent: that dart did not come from the camera'; state.scanFixAt = Date.now(); setTimeout(()=>{ try{ render(); }catch(e){} }, 6200); }
@@ -6212,6 +6926,7 @@ function gameNameFor(s){
   if(s.variant==='wacky') return 'Wacky Mode';
   if(s.variant==='slots') return 'Slots';
   if(s.variant==='islands') return 'Islands';
+  if(s.variant==='wheel') return 'Wheel Darts';
   if(s.kind==='x01') return s.startScore+'';
   if(s.kind==='custom') return s.builtinId==='highscore'?'High Score':s.builtinId==='countup'?'Count Up':(s.cfg&&s.cfg.name)||'Custom';
   return GN[s.kind] || s.kind;
@@ -6422,6 +7137,7 @@ const RULES_TEXT = {
   personalbest: {goal:'Beat your own best round.', score:'Each round is three darts, and every dart adds its value (doubles and triples count). Your first round sets your best. After that, every round tries to beat it.', win:'Depends on the mode you picked: no winner (just chase your best), highest single round, or highest average.'},
   islands: {goal:'Land your darts on the high-value islands and have the highest score after the last round.', score:'Each island is a colour and every colour is worth the same each time: blue 5, green 9, yellow 12, orange 16, red 20. The points are printed in each island. Any other part of the board is worth 1, and missing the board is 0. Doubles and triples do not multiply. The small, high-scoring islands sit on their own, so going for them is a real risk. The board is redrawn once everyone has had a turn.', win:'After the set number of rounds (10 unless you change it) the highest score wins.'},
   slots: {goal:'Collect sets of matching symbols and be first to the target score.', score:'Every wedge shows a symbol. Hitting a wedge adds that symbol to your own card, and the wedge changes to a new random symbol. Collect three of the same symbol (or the number set for you) to close the set and score it. Cherries 5, lemons 10, bells 20, treasure chests 40, diamonds 75, lucky 7s 150. The rarest symbols are worth the most. A skull takes 20 points off, but never below zero. Doubles and triples count as one hit.', win:'When someone reaches the target, everyone finishes the round, then the highest score wins.'},
+  wheel: {goal:'Finish with the biggest bank.', score:'The board is a prize wheel that spins every turn. Cash wedges build your turn pot, banked when your turn ends. Bankrupt wipes the pot and ends the turn. Free dart adds a throw, Pot x2 doubles the pot, question marks reveal a surprise. A Wager wedge flips the board to the Wager board for one extra dart that bets your whole bank. One wager per turn. Bulls: outer is a Big Spin, inner wins the Jackpot.', win:'The biggest bank after the last round wins. The last round is the Final Round with bigger prizes and riskier wagers, and last place throws first.'},
   wacky: {goal:'Be first to the target score while the board keeps changing.', score:'Every wedge keeps changing its value, from 10 up to 100 points, and some are negative. A dart scores whatever number its wedge shows at the moment it lands. Doubles and triples do not multiply. Negative values take points off, but your score never goes below zero.', win:'The first player to reach the target score wins.'},
   hmb: {goal:'Be first to the target score by hitting wedges that keep getting more valuable.', score:'Every wedge starts at 1. A dart scores the number showing on the wedge it lands in, then that wedge goes up by one for everybody. Doubles and triples do not multiply. Once a wedge has reached the highest value, the next hit scores it and the wedge is finished.', win:'First to the target score wins. If every wedge is finished first, the highest score wins.'},
   war: {goal:'Claim sections of the board by landing darts in them.', score:'There are no points. Wherever a dart lands, that section turns to your color, even if another player owned it. If Steal-Back Lock is on, a section you lose and win back is locked to you. If Three-Hit Lock is on, the first player to hit a section three times locks it.', win:'The game ends when every section has been claimed. The player holding the most sections wins. With Three-Hit Lock, the game ends only when every section is locked, and the player with the most locked sections wins.'}
@@ -6431,6 +7147,7 @@ function rulesIdForSession(s){
   if(s.variant==='wacky') return 'wacky';
   if(s.variant==='slots') return 'slots';
   if(s.variant==='islands') return 'islands';
+  if(s.variant==='wheel') return 'wheel';
   const MAP = {cricket:'cricket', atc:'atc', shanghai:'shanghai', baseball:'baseball', halveit:'halveit', killer:'killer', callshot:'callshot', war:'war', personalbest:'personalbest'};
   if(s.kind==='x01') return s.startScore===301?'301':'501';
   if(s.kind==='custom') return s.builtinId || null;
@@ -6991,7 +7708,7 @@ function ensureGameOptionsInitialized(){
     includeBull:false, advanceMode:'standard', rounds: state.pendingGameId==='shanghai'?20:8, startingLives:5,
     callShotMaxDarts:3, callShotWord:'', callShotMode:'single', callShotNumTargets:2, callShotOrderMatters:true,
     halveitPreset:'classic', halveitTargets:[20,19,18,17,16,15,'B'], halveitOrder:'sequence', halveitBooster:'off',
-    bullMode:'separate', ringMode:'combined', lockMode:'off', hmbCap:5, hmbTarget:100, wkTarget:500, wkTiming:'landed', wkSpeed:1, slotsTarget:200, slotsNeed:{}, cricketNeed:{}, showHits:false, islStyle:'pieces', islRounds:10,
+    bullMode:'separate', ringMode:'combined', lockMode:'off', hmbCap:5, hmbTarget:100, wkTarget:500, wkTiming:'landed', wkSpeed:1, slotsTarget:200, slotsNeed:{}, cricketNeed:{}, whRounds:5, whBank:500, whBlind:false, showHits:false, islStyle:'pieces', islRounds:10,
     ...remembered,
     _forGameId: state.pendingGameId,
   };
@@ -7035,6 +7752,7 @@ function warForceNextPlayer(){
   const s = state.session;
   if(!s || s.kind!=='war' || s.complete) return;
   cameraPendingTurnEnd = null;
+  if(s.variant==='wheel'){ whForceNext(s); render(); return; }
   s.participants[s.currentIdx].lastTurnDarts = s.currentTurnDarts.map(d=>d.label);
   s.turnHistory.push({participantIdx:s.currentIdx, darts:s.currentTurnDarts, board:(s.variant==='islands'?s.board:undefined)});
   s.currentTurnDarts = [];
@@ -7412,6 +8130,7 @@ const GAME_LAUNCHERS = {
   wacky: startWackySession,
   slots: startSlotsSession,
   islands: startIslandsSession,
+  wheel: startWheelSession,
 };
 function launchGame(){
   const id = state.pendingGameId;
@@ -8116,6 +8835,7 @@ function render(){
     window._lastHomeHtml = _hk;
   }
   if(state.screen==='active') trackTurnSnapshot();
+  try{ whAfterRender(); }catch(e){ console.error(e); }
   persistState();
   try{ syncDartCamPanel(); }catch(e){}
   try{ syncScanBanner(); }catch(e){}
@@ -8721,6 +9441,22 @@ function renderGameOptionsBody(){
     <div>
       <span class="field-label">Bull</span>
       <div class="gchip-wrap">${chip('Not Required','bullMode','none')}${chip('Together','bullMode','together')}${chip('Both Required','bullMode','separate')}</div>
+    </div>`;
+  } else if(id==='wheel'){
+    body += `
+    <div>
+      <span class="field-label">Rounds</span>
+      <div class="gchip-wrap">${[3,5,7,10].map(n=>numChip(String(n),'whRounds',n)).join('')}</div>
+      <p class="info-note">The last round is the Final Round: double prizes, more Bankrupts and riskier wagers. Last place throws first, so anyone can still win.</p>
+    </div>
+    <div>
+      <span class="field-label">Starting Bank (fake money)</span>
+      <div class="gchip-wrap">${[250,500,1000].map(n=>numChip('$'+n,'whBank',n)).join('')}</div>
+    </div>
+    <div>
+      <span class="field-label">The Wheel</span>
+      <div class="gchip-wrap">${boolChip('Visible','whBlind',false)}${boolChip('Blind','whBlind',true)}</div>
+      <p class="info-note">Visible shows every prize before you throw. Blind hides them: a wedge only shows its prize once a dart lands in it.</p>
     </div>`;
   } else if(id==='islands'){
     body += `
@@ -10677,6 +11413,7 @@ function forceEndCurrentTurnFromTakeout(){
   if(!s || s.complete) return;
   // Any takeout wipes the dots left on the board by the last turn (a bot's, or darts that were already counted).
   if(s.turnHitPoints && s.turnHitPoints.length && !(s.currentTurnDarts && s.currentTurnDarts.length) && !cameraPendingTurnEnd){ s.turnHitPoints = []; state.pendingHitPoint = null; render(); }
+  if(s.variant==='wheel' && !cameraPendingTurnEnd){ whOnTakeout(s); return; }
   if(cameraPendingTurnEnd){
     const fn = cameraPendingTurnEnd;
     cameraPendingTurnEnd = null;
@@ -11071,6 +11808,7 @@ function roundInfoData(s){
   else if(s.kind==='halveit') total = s.sequence.length;
   else if(s.kind==='personalbest') total = s.totalRounds;
   else if(s.kind==='custom' && (s.cfg.winCondition==='highScore'||s.cfg.winCondition==='lowScore')) total = s.cfg.rounds||8;
+  else if(s.variant==='wheel') total = s.wh.rounds;
   const label = s.kind==='baseball' ? 'Inning' : 'Round';
   return {label, total};
 }
@@ -11198,6 +11936,7 @@ function renderTipsSection(s){
 // visually distinct from the claim color itself.
 const WAR_NEUTRAL = '#3a4560';
 function renderWarBoard(s){
+  if(s.variant==='wheel') return whBoardSvg(s);
   if(s.variant==='islands') return islandsBoardSvg(s);
   const cx=BOARD_CX, cy=BOARD_CY, canvas=BOARD_CANVAS;
   const gapDeg = 1.2;
@@ -11431,6 +12170,7 @@ function renderWarPlayerBoxes(s){
   </div>`;
 }
 function renderWarActiveShell(s){
+  if(s.variant==='wheel') return renderWheelActiveShell(s);
   return `${renderGameTopBar(s,s.variant==='hmb'?'Hit Me Baby One More Time':s.variant==='wacky'?'Wacky Mode':s.variant==='slots'?'Slots':s.variant==='islands'?'Islands':'War')}
   <div class="board-area"><div class="board-wrap" id="mainDartboardWrap">${renderWarBoard(s)}</div></div>
   ${gameOverlays(s)}${FOOTER_MARKER}<div class="panel-resize-handle" onpointerdown="startPanelResizeDrag(event)"></div>
