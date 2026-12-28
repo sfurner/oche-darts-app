@@ -1052,6 +1052,7 @@ a.linklike{color:var(--brass); cursor:pointer; text-decoration:underline; font-s
 'use strict';
 
 /* ========================= DATA ========================= */
+function GAME_SECTION(id){ return ['wheel','war','hmb','wacky','slots','islands','callshot'].includes(id) ? 'mine' : ['countup','personalbest'].includes(id) ? 'practice' : 'trad'; }
 const GAMES = [
   {id:'301', name:'301', desc:'A faster-paced classic. Race down from 301 to exactly zero.', players:'1-4', length:'10-15 min', difficulty:'Easy', status:'live',
     goal:'Be the first player to reduce your score from 301 to exactly zero.',
@@ -1117,7 +1118,7 @@ const GAMES = [
     goal:'Land your darts on the high-value islands and have the highest score after the last round.',
     score:'Each island is a colour and every colour is worth the same each time: blue 5, green 9, yellow 12, orange 16, red 20. The points are printed in each island. Any other part of the board is worth 1, and missing the board is 0. Doubles and triples do not multiply. The small, high-scoring islands sit on their own, so going for them is a real risk. The board is redrawn once everyone has had a turn. You can play with islands made from board pieces, circles or amoebas.',
     win:'After the set number of rounds (10 unless you change it) the highest score wins.'},
-  {id:'wheel', name:'Wheel Darts', desc:'A prize wheel on the dartboard. It spins every turn, and you play with fake money: Bankrupt, wagers, mystery wedges and a risky final round.', players:'2-4', length:'15-25 min', difficulty:'Easy', status:'live',
+  {id:'wheel', name:'Lucky Spin', desc:'A prize wheel on the dartboard. It spins every turn, and you play with fake money: Bankrupt, wagers, mystery wedges and a risky final round.', players:'2-4', length:'15-25 min', difficulty:'Easy', status:'live',
     goal:'Finish with the biggest bank. The board is a prize wheel that spins and reshuffles every turn.',
     score:'Each turn is three darts. Cash wedges build your turn pot, and the pot goes into your bank when your turn ends. Bankrupt wipes the pot and ends your turn. Free darts add throws, Pot x2 doubles the pot, and question marks reveal a surprise. Hit a Wager wedge and the board flips to the Wager board for one extra dart that bets your whole bank (double it, triple it, swap banks, rob a player, or lose half). Only one wager per turn.',
     win:'After the last round the biggest bank wins. The last round is the Final Round: bigger prizes, more Bankrupts and riskier wagers, and last place throws first, so anyone can still win.'},
@@ -1161,7 +1162,7 @@ function pickPlayerEmoji(){
 // Version number shown in the sidebar footer for deploy verification.
 // Bump the whole number for a major change (a new game, a big rework),
 // bump the decimal for a smaller change like this one.
-const BUILD_STAMP = 'v10.4 WHEEL DARTS';
+const BUILD_STAMP = 'v10.6 LUCKY SPIN';
 /* ===== v7.2 diagnostics: a ring buffer of timed events, exportable from Settings > About and data ===== */
 const DBG = {log:[], max:6000, t0:performance.now(), inflight:0, maxInflight:0,
   poll:{n:0, err:0, latSum:0, latMax:0, last:0}, render:{n:0, sum:0, max:0, last:0}, persist:{n:0, sum:0, max:0, last:0, len:0},
@@ -2850,7 +2851,7 @@ function finishWarGame(s){
   if(s.variant==='wheel' && !s._whFin){ whWhenIdle(()=>{ s._whFin = true; finishWarGame(s); render(); }); return; }
   let winnerName;
   const hmb = s.variant==='hmb' || s.variant==='wacky' || s.variant==='slots' || s.variant==='islands';
-  const vname = s.variant==='hmb' ? 'Hit Me Baby One More Time' : s.variant==='wacky' ? 'Wacky Mode' : s.variant==='slots' ? 'Slots' : s.variant==='islands' ? 'Islands' : s.variant==='wheel' ? 'Wheel Darts' : 'War';
+  const vname = s.variant==='hmb' ? 'Hit Me Baby One More Time' : s.variant==='wacky' ? 'Wacky Mode' : s.variant==='slots' ? 'Slots' : s.variant==='islands' ? 'Islands' : s.variant==='wheel' ? 'Lucky Spin' : 'War';
   if(s.tied){
     const names = s.tied.map(id=>{ const p=state.players.find(pp=>pp.id===id); return p?p.name:'Unknown'; });
     winnerName = 'Tie: '+names.join(' & ');
@@ -3476,7 +3477,7 @@ function renderWheelPlayerBoxes(s){
 }
 function renderWheelActiveShell(s){
   if(W.sid!==s){ whCancel(); W.sid=s; W._base=null; }
-  return `${renderGameTopBar(s,'Wheel Darts')}
+  return `${renderGameTopBar(s,'Lucky Spin')}
   <div class="board-area"><div class="board-wrap" id="mainDartboardWrap">${whBoardSvg(s)}</div></div>
   ${gameOverlays(s)}${FOOTER_MARKER}<div class="panel-resize-handle" onpointerdown="startPanelResizeDrag(event)"></div>
   ${renderBoardConfirmLine(s)}
@@ -3567,6 +3568,63 @@ function whAfterRender(){
   @media (prefers-reduced-motion:reduce){#whOverlay *,.wh-q,.wh-ibull,#whRays,#whPull{animation:none!important}}
   `;
   document.head.appendChild(css);
+})();
+
+/* ===== v10.5 extras: air-mouse scrolling (arrow keys + big on-screen scroll buttons) and a thicker scrollbar ===== */
+(function(){
+  const st = document.createElement('style');
+  st.textContent = `
+    *{scrollbar-width:auto; scrollbar-color:#6f95d8 rgba(255,255,255,.08);}
+    ::-webkit-scrollbar{width:26px; height:26px;}
+    ::-webkit-scrollbar-track{background:rgba(255,255,255,.07); border-radius:13px;}
+    ::-webkit-scrollbar-thumb{background:#6f95d8; border-radius:13px; border:4px solid transparent; background-clip:padding-box; min-height:80px;}
+    #scrollPad{position:fixed; right:14px; top:50%; transform:translateY(-50%); z-index:9000; display:none; flex-direction:column; gap:14px;}
+    #scrollPad.show{display:flex;}
+    #scrollPad button{width:74px; height:74px; border-radius:18px; border:2px solid rgba(160,190,240,.7); background:rgba(16,26,48,.82); color:#dce8ff; font-size:34px; line-height:1; cursor:pointer; backdrop-filter:blur(3px); box-shadow:0 4px 16px rgba(0,0,0,.45);}
+    #scrollPad button:active{background:rgba(70,110,200,.9);}
+  `;
+  document.head.appendChild(st);
+  let mx = innerWidth/2, my = innerHeight/2;
+  window.addEventListener('mousemove', e=>{ mx = e.clientX; my = e.clientY; }, true);
+  const canScroll = el=>{ if(!el || el===document.documentElement) return false; const cs = getComputedStyle(el); return /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 4 && el.clientHeight > 80; };
+  function scrollTarget(){
+    let el = document.elementFromPoint(mx, my);
+    while(el && el!==document.body){ if(canScroll(el)) return el; el = el.parentElement; }
+    // nothing scrollable under the pointer: topmost fixed overlay first, then the biggest scroller on screen
+    const all = Array.from(document.querySelectorAll('*')).filter(canScroll);
+    if(!all.length) return document.scrollingElement && document.scrollingElement.scrollHeight>innerHeight+4 ? document.scrollingElement : null;
+    const fixed = all.filter(e=>{ let p=e; while(p && p!==document.body){ if(getComputedStyle(p).position==='fixed') return true; p=p.parentElement; } return false; });
+    const pool = fixed.length ? fixed : all;
+    return pool.sort((a,b)=>b.clientHeight*b.clientWidth - a.clientHeight*a.clientWidth)[0];
+  }
+  function doScroll(dy, smooth){ const t = scrollTarget(); if(!t) return false; t.scrollBy({top:dy, behavior:smooth?'smooth':'auto'}); return true; }
+  window.addEventListener('keydown', e=>{
+    if(e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+    if(typeof _zf!=='undefined' && _zf) return;
+    const tg = e.target, tag = tg && tg.tagName;
+    if(tag==='INPUT' || tag==='TEXTAREA' || tag==='SELECT' || (tg && tg.isContentEditable)) return;
+    const h = innerHeight;
+    const map = {ArrowDown:160, ArrowUp:-160, PageDown:h*.8, PageUp:-h*.8, ' ':null};
+    if(!(e.key in map) || map[e.key]===null) { if(e.key==='End'||e.key==='Home'){ if(doScroll(e.key==='End'?1e6:-1e6, true)) e.preventDefault(); } return; }
+    if(doScroll(map[e.key], true)) e.preventDefault();
+  });
+  // big on-screen scroll buttons (hold to keep scrolling), shown only where something can scroll and not during a live game
+  const pad = document.createElement('div'); pad.id = 'scrollPad';
+  pad.innerHTML = '<button id="spUp" aria-label="Scroll up">▲</button><button id="spDn" aria-label="Scroll down">▼</button>';
+  document.body.appendChild(pad);
+  let timer = null;
+  const hold = (id, dir)=>{
+    const b = pad.querySelector(id), go = ()=>{ doScroll(dir*70, false); };
+    const stop = ()=>{ clearInterval(timer); timer = null; };
+    b.addEventListener('pointerdown', ev=>{ ev.preventDefault(); go(); stop(); timer = setInterval(go, 60); });
+    ['pointerup','pointerleave','pointercancel'].forEach(n=>b.addEventListener(n, stop));
+  };
+  hold('#spUp', -1); hold('#spDn', 1);
+  setInterval(()=>{
+    let show = false;
+    try{ const live = state.screen==='active' && state.session; show = !live && !!scrollTarget(); }catch(e){}
+    pad.classList.toggle('show', show);
+  }, 500);
 })();
 
 /* ========================= CUSTOM GAME ENGINE ========================= */
@@ -6937,7 +6995,7 @@ function gameNameFor(s){
   if(s.variant==='wacky') return 'Wacky Mode';
   if(s.variant==='slots') return 'Slots';
   if(s.variant==='islands') return 'Islands';
-  if(s.variant==='wheel') return 'Wheel Darts';
+  if(s.variant==='wheel') return 'Lucky Spin';
   if(s.kind==='x01') return s.startScore+'';
   if(s.kind==='custom') return s.builtinId==='highscore'?'High Score':s.builtinId==='countup'?'Count Up':(s.cfg&&s.cfg.name)||'Custom';
   return GN[s.kind] || s.kind;
@@ -9022,9 +9080,9 @@ function renderPlayTab(){
   return `<div class="content" style="padding-bottom:0;">
     <p class="gp-sub">Pick a game, or head down to Practice for drills on your own.</p>${lastPlayedNote()}
   </div>
-  <div class="content" style="padding-bottom:0;">${sectionHeader('Games')}<p class="gp-sub" style="margin:-14px 0 4px 0;">Play against other people or bots</p></div>
+  <div class="content" style="padding-bottom:0;">${sectionHeader('Traditional games')}<p class="gp-sub" style="margin:-14px 0 4px 0;">The classics, against other people or bots</p></div>
   <div class="content content-grid">
-    ${GAMES.map(g=>`
+    ${GAMES.filter(g=>GAME_SECTION(g.id)==='trad').map(g=>`
       <div class="card">
         <h3>${g.name}</h3>
         <p class="desc">${g.desc}</p>
@@ -9040,10 +9098,28 @@ function renderPlayTab(){
       </div>
     `).join('')}
   </div>
+  <div class="content" style="padding-bottom:0;">${sectionHeader('Custom games', GAMES.filter(g=>GAME_SECTION(g.id)==='mine').length + state.customGames.length)}<p class="gp-sub" style="margin:-14px 0 4px 0;">Our own games, and the ones you design</p></div>
+  <div class="content content-grid">
+    ${GAMES.filter(g=>GAME_SECTION(g.id)==='mine').map(g=>`
+      <div class="card">
+        <h3>${g.name}</h3>
+        <p class="desc">${g.desc}</p>
+        <div class="meta-row"><span>&#128101; ${g.players}</span><span>&#9202; ${g.length}</span><span>&#9889; ${g.difficulty}</span></div>
+        <div class="btn-row">
+          <button class="btn btn-primary" onclick="startGameFlow('${g.id}')">Play</button>
+          <button class="btn btn-secondary" onclick="openRules('${g.id}')">How It Works</button>
+        </div>
+      </div>`).join('')}
+    ${state.customGames.map(g=>`<div class="card"><h3>${g.name}</h3><p class="desc">${g.desc}</p>
+      <div class="btn-row"><button class="btn btn-primary" onclick="startCustomGameFlow('${g.id}')">Play</button>
+      <button class="btn btn-secondary" onclick="openCustomGameBuilder('${g.id}')">Edit</button></div></div>`).join('')}
+    <div class="card" style="border-style:dashed;"><h3>Design a game</h3><p class="desc">Make your own house rules: targets, points, turns and win conditions.</p>
+      <div class="btn-row"><button class="btn btn-secondary" onclick="openCustomGameBuilder()">+ Design a Game</button></div></div>
+  </div>
   <div class="content" style="padding-bottom:0;">${sectionHeader('Practice')}<p class="gp-sub" style="margin:-14px 0 4px 0;">Drills on your own, no opponent needed</p></div>
   <div class="content">
     <div class="pr-grid">
-      ${PRACTICE_TILES.map(t=>`<div class="pr-tile" onclick="${t[2]}"><h4>${t[0]}</h4><p>${t[1]}</p></div>`).join('')}
+      ${PRACTICE_TILES.concat([['Count Up','Score as high as you can, track your average',"startGameFlow('countup')"],['Personal Best','Three darts a round, chase your best',"startGameFlow('personalbest')"]]).map(t=>`<div class="pr-tile" onclick="${t[2]}"><h4>${t[0]}</h4><p>${t[1]}</p></div>`).join('')}
       <div class="pr-tile" style="border-style:dashed;" onclick="state.navTab='practice'; render();"><h4>All practice &rarr;</h4><p>Build your own, saved routines, guided routines</p></div>
     </div>
   </div>`;
@@ -10696,7 +10772,7 @@ function pollBoardManagerOnce(url, isFirst){
     .then(data => {
       clearTimeout(_to); fin(); dbgPoll(performance.now()-tq, data);
       if(state.dartsCallerStatus !== 'connected'){ state.dartsCallerStatus = 'connected'; render(); }
-      handleBoardManagerState(data);
+      handleBoardManagerState(bmNormalize(data));
     })
     .catch(err => {
       clearTimeout(_to); fin(); DBG.poll.err++; dbgLog('poll-err', String((err && err.message) || err));
@@ -10930,6 +11006,23 @@ function ochePointToBoardManagerCoords(p){
   return { x: dx*k, y: dy*k };
 }
 
+// Autodarts v3 reports {event:'takeoutStarted', status:'takeoutInProgress', throws:[{segmentName, segmentNumber, bed, multiplier, coordsX, coordsY}]}.
+// Oche (and the older Board Manager / dartscan) use {event:'Takeout started', status:'Takeout in progress', numThrows, throws:[{segment:{...}, coords:{x,y}}]}.
+function bmNormalize(d){
+  try{
+    if(!d || typeof d !== 'object') return d;
+    const th = Array.isArray(d.throws) ? d.throws : [];
+    if(typeof d.numThrows === 'number' || th.some(t=>t && t.segment)) return d;   // already the older shape
+    const words = v => { if(typeof v !== 'string' || !v) return v; const t = v.replace(/([A-Z])/g,' $1').toLowerCase(); return t.charAt(0).toUpperCase()+t.slice(1); };
+    const cap = v => (typeof v === 'string' && v) ? v.charAt(0).toUpperCase()+v.slice(1) : v;
+    const out = Object.assign({}, d, {status: words(d.status), event: words(d.event), numThrows: th.length});
+    out.throws = th.map(t => Object.assign({}, t, {
+      segment: {name: t.segmentName, number: t.segmentNumber, bed: cap(t.bed), multiplier: t.multiplier},
+      coords: {x: t.coordsX, y: t.coordsY}
+    }));
+    return out;
+  }catch(e){ return d; }
+}
 function mapBoardManagerSegmentToThrow(segment, coords){
   const number = segment.number;
   const multiplier = segment.multiplier;
