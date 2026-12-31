@@ -1162,7 +1162,7 @@ function pickPlayerEmoji(){
 // Version number shown in the sidebar footer for deploy verification.
 // Bump the whole number for a major change (a new game, a big rework),
 // bump the decimal for a smaller change like this one.
-const BUILD_STAMP = 'v10.6 LUCKY SPIN';
+const BUILD_STAMP = 'v11.0 SECTION HUNT';
 /* ===== v7.2 diagnostics: a ring buffer of timed events, exportable from Settings > About and data ===== */
 const DBG = {log:[], max:6000, t0:performance.now(), inflight:0, maxInflight:0,
   poll:{n:0, err:0, latSum:0, latMax:0, last:0}, render:{n:0, sum:0, max:0, last:0}, persist:{n:0, sum:0, max:0, last:0, len:0},
@@ -1680,12 +1680,12 @@ const STORAGE_KEY = 'oche-darts-data-v1';
 // the class that actually makes that layout work was previously hardcoded
 // to only the main gameplay screen, which is exactly why The Ladder's
 // board disappeared: its screen name just wasn't on the list.
-const GAME_LAYOUT_SCREENS = new Set(['active','practiceActive','checkoutPracticeActive','theLadderActive','ladderProActive','pinpointActive']);
+const GAME_LAYOUT_SCREENS = new Set(['active','practiceActive','checkoutPracticeActive','theLadderActive','ladderProActive','pinpointActive','sectionHuntActive']);
 const PERSISTENT_STATE_KEYS = [
   'players', 'dartSetups', 'playerDartSelections', 'playerDartPerformance', 'playerAttributePerformance', 'playerAccuracy',
   'savedGames', 'customPractices', 'customGames', 'history',
   'sectionSessions', 'precisionSessions', 'settings', 'playerSettings',
-  'pausedGame', 'dartFieldOptions', 'rememberedGameOptions', 'ladderBestAvg', 'ladderHistory', 'ladderProHistory',
+  'pausedGame', 'dartFieldOptions', 'rememberedGameOptions', 'ladderBestAvg', 'ladderHistory', 'ladderProHistory', 'sectionHuntHistory',
 ];
 let _persistTimer = null;
 function persistState(){
@@ -1836,7 +1836,9 @@ function renderCheckoutOptionsLine(s){
   if(s.kind!=='x01' || s.guidance==='none') return '';
   const p = x01Current(s);
   const dartsLeft = 3 - s.currentTurnDarts.length;
-  const options = findCheckoutOptions(p.score, dartsLeft, s.outRule, 4);
+  let options = findCheckoutOptions(p.score, dartsLeft, s.outRule, 5);
+  const _best = rankedCheckout(p.score, dartsLeft, s.outRule);
+  if(_best){ options = [_best].concat(options.filter(o=>o.join(',')!==_best.join(','))).slice(0,4); }
   if(!options.length) return '';
   return `<div class="checkout-options">
     <span class="checkout-options-label">Ways to finish:</span>
@@ -1882,10 +1884,12 @@ function checkoutKeyLess(a,b){
   for(let i=0;i<a.length;i++){ if(a[i]!==b[i]) return a[i]<b[i]; }
   return false;
 }
+const X01_CARD = (()=>{ const m={}; "170:T20,T20,DB;167:T20,T19,DB;164:T20,T18,DB;161:T20,T17,DB;160:T20,T20,D20;158:T20,T20,D19;157:T20,T19,D20;156:T20,T20,D18;155:T20,T19,D19;154:T20,T18,D20;153:T20,T19,D18;152:T20,T20,D16;151:T20,T17,D20;150:T20,T18,D18;149:T20,T19,D16;148:T20,T16,D20;147:T20,T17,D18;146:T20,T18,D16;145:T20,T15,D20;144:T20,T20,D12;143:T20,T17,D16;142:T20,T14,D20;141:T20,T19,D12;140:T20,T20,D10;139:T20,T13,D20;138:T20,T18,D12;137:T20,T19,D10;136:T20,T20,D8;135:T20,T17,D12;134:T20,T14,D16;133:T20,T19,D8;132:T20,T16,D12;131:T20,T13,D16;130:T20,T20,D5;129:T19,T16,D12;128:T18,T14,D16;127:T20,T17,D8;126:T19,T19,D6;125:25,T20,D20;124:T20,T16,D8;123:T19,T16,D9;122:T18,T18,D7;121:T20,T11,D14;120:T20,20,D20;119:T19,T12,D13;118:T20,18,D20;117:T20,17,D20;116:T20,16,D20;115:T20,15,D20;114:T20,14,D20;113:T20,13,D20;112:T20,12,D20;111:T20,19,D16;110:T20,DB;109:T20,9,D20;108:T20,16,D16;107:T19,10,D20;106:T20,6,D20;105:T20,5,D20;104:T18,10,D20;103:T20,3,D20;102:T20,10,D16;101:T20,1,D20;100:T20,D20;99:T19,10,D16;98:T20,D19;97:T19,D20;96:T20,D18;95:T19,D19;94:T18,D20;93:T19,D18;92:T20,D16;91:T17,D20;90:T18,D18;89:T19,D16;88:T20,D14;87:T17,D18;86:T18,D16;85:T15,D20;84:T20,D12;83:T17,D16;82:DB,D16;81:T19,D12;80:T20,D10;79:T19,D11;78:T18,D12;77:T19,D10;76:T20,D8;75:T17,D12;74:T14,D16;73:T19,D8;72:T16,D12;71:T13,D16;70:T18,D8;69:T19,D6;68:T20,D4;67:T17,D8;66:T10,D18;65:25,D20;64:T16,D8;63:T13,D12;62:T10,D16;61:T15,D8;60:20,D20;59:19,D20;58:18,D20;57:17,D20;56:16,D20;55:15,D20;54:14,D20;53:13,D20;52:12,D20;51:11,D20;50:DB;49:9,D20;48:16,D16;47:15,D16;46:6,D20;45:13,D16;44:4,D20;43:3,D20;42:10,D16;41:9,D16;40:D20;39:7,D16;38:D19;37:5,D16;36:D18;35:3,D16;34:D17;33:1,D16;32:D16;31:15,D8;30:D15;29:13,D8;28:D14;27:11,D8;26:D13;25:9,D8;24:D12;23:7,D8;22:D11;21:5,D8;20:D10;19:3,D8;18:D9;17:1,D8;16:D8;15:7,D4;14:D7;13:5,D4;12:D6;11:3,D4;10:D5;9:1,D4;8:D4;7:3,D2;6:D3;5:1,D2;4:D2;3:1,D1;2:D1".split(';').forEach(e=>{ const [k,v]=e.split(':'); m[+k]=v.split(',').map(t=>/^[0-9]+$/.test(t)?(t==='25'?'SB':'S'+t):t); }); return m; })();
 const _rankedCheckoutCache = {};
 function rankedCheckout(remaining, dartsLeft, outRule){
   if(remaining<1 || dartsLeft<1 || remaining>dartsLeft*60) return null;
   if(remaining<2 && outRule!=='straight') return null;
+  if(outRule==='double'){ const cr = X01_CARD[remaining]; if(cr && cr.length<=dartsLeft) return cr.slice(); }
   const ck = remaining+'|'+dartsLeft+'|'+outRule;
   if(ck in _rankedCheckoutCache){ const c=_rankedCheckoutCache[ck]; return c ? c.slice() : null; }
   const isFinish = {};
@@ -2051,12 +2055,15 @@ function x01Undo(s){
 
 /* ========================= CRICKET ENGINE ========================= */
 const CRICKET_NUMS = [20,19,18,17,16,15,'B'];
+const TACTICS_NUMS = [20,19,18,17,16,15,14,13,12,11,10,'B'];
+function cricketNumsOf(s){ s = s || state.session; return (s && s.kind==='cricket' && s.nums) ? s.nums : CRICKET_NUMS; }
 function startCricketSession(playerIds, opts){
   return {
     kind:'cricket',
     variant: opts.variant || 'standard',
+    nums: (opts.cricketRange==='tactics') ? TACTICS_NUMS.slice() : CRICKET_NUMS.slice(),
     participants: playerIds.map(pid => ({
-      playerId: pid, marks:{20:0,19:0,18:0,17:0,16:0,15:0,B:0}, points:0, finished:false,
+      playerId: pid, marks:(opts.cricketRange==='tactics' ? {20:0,19:0,18:0,17:0,16:0,15:0,14:0,13:0,12:0,11:0,10:0,B:0} : {20:0,19:0,18:0,17:0,16:0,15:0,B:0}), points:0, finished:false,
       need: ([1,2].includes(+((opts.cricketNeed||{})[pid]))) ? +opts.cricketNeed[pid] : 3
     })),
     currentIdx:0, round:1,
@@ -2069,7 +2076,7 @@ function cricketNeed(p){ return (p && (p.need===1 || p.need===2)) ? p.need : 3; 
 function cricketAnyCustomNeed(s){ return s.participants.some(p=>cricketNeed(p)!==3); }
 function cricketCurrent(s){ return s.participants[s.currentIdx]; }
 function cricketNumClosed(p, num){ return p.marks[num] >= cricketNeed(p); }
-function cricketAllClosed(p){ return CRICKET_NUMS.every(n=>cricketNumClosed(p,n)); }
+function cricketAllClosed(p){ return Object.keys(p.marks).every(k=>cricketNumClosed(p, k==='B'?'B':+k)); }
 function cricketApplyDart(s, num, marksHit){
   const p = cricketCurrent(s);
   const need = cricketNeed(p);
@@ -3625,6 +3632,510 @@ function whAfterRender(){
     try{ const live = state.screen==='active' && state.session; show = !live && !!scrollTarget(); }catch(e){}
     pad.classList.toggle('show', show);
   }, 500);
+})();
+
+/* ========================= SECTION HUNT (v11.0) =========================
+   A random section lights up on the board. Throw 1 to 3 darts at it. Every dart is logged with where it
+   landed (when a position is known), and the app builds live, per-session and all-time stats for each of
+   the 82 sections: inner single, outer single, treble and double for every number, plus both bulls.
+   Position stats (grouping, bias, miss distance) come from camera darts, or from where you tap on the board. */
+const SH_ROUND_OPTS = [5,10,20,40];
+const SH_POOLS = [
+  {val:'all',     label:'Everything (random)', desc:'All 82 sections: inner and outer singles, trebles, doubles and both bulls.'},
+  {val:'weak',    label:'My weakest',          desc:'Random, but leaning toward the sections you hit least, based on your history.'},
+  {val:'doubles', label:'Doubles',             desc:'The 20 doubles and the bullseye.'},
+  {val:'trebles', label:'Trebles',             desc:'The 20 trebles.'},
+  {val:'singles', label:'Singles (inner and outer)', desc:'The 40 single sections, inner and outer counted separately.'},
+  {val:'inner',   label:'Inner singles',       desc:'The 20 small singles next to the bull.'},
+  {val:'outer',   label:'Outer singles',       desc:'The 20 big singles between the treble and the double.'},
+  {val:'bulls',   label:'Bulls',               desc:'Outer bull and bullseye.'},
+  {val:'number',  label:'One number',          desc:'All four sections of the number you pick.'},
+];
+function shIsBull(id){ return id==='OB' || id==='IB'; }
+function shParse(id){ return shIsBull(id) ? {bull:id} : {num:parseInt(id,10), ring:id.slice(-1)}; }
+function shLabel(id){
+  if(id==='IB') return 'Bullseye';
+  if(id==='OB') return 'Outer Bull';
+  const p = shParse(id);
+  return (p.ring==='t'?'Treble ':p.ring==='d'?'Double ':p.ring==='i'?'Inner ':'Outer ') + p.num;
+}
+function shSub(id){
+  if(id==='IB') return 'The red centre, 50 points';
+  if(id==='OB') return 'The green ring around the bull, 25 points';
+  const p = shParse(id);
+  return p.ring==='t' ? 'The treble ring (counts three times)' : p.ring==='d' ? 'The double ring on the outside edge (counts twice)'
+    : p.ring==='i' ? 'The small single between the bull and the treble' : 'The big single between the treble and the double';
+}
+function shShort(id){
+  if(id==='M') return 'Off the board';
+  if(id==='IB') return 'Bullseye';
+  if(id==='OB') return 'Outer bull';
+  const p = shParse(id);
+  return (p.ring==='t'?'T':p.ring==='d'?'D':p.ring==='i'?'In ':'Out ') + p.num;
+}
+function shRingOf(id){ return shIsBull(id) ? 'bull' : shParse(id).ring; }
+const SH_RING_NAMES = {i:'Inner singles', o:'Outer singles', t:'Trebles', d:'Doubles', bull:'Bulls'};
+function shAllIds(){
+  const ids = [];
+  for(let n=1;n<=20;n++){ ids.push(n+'i', n+'o', n+'t', n+'d'); }
+  ids.push('OB','IB');
+  return ids;
+}
+function shPoolIds(pool, numSel){
+  const all = shAllIds();
+  if(pool==='doubles') return all.filter(i=>i.endsWith('d')||i==='IB');
+  if(pool==='trebles') return all.filter(i=>i.endsWith('t'));
+  if(pool==='singles') return all.filter(i=>i.endsWith('i')||i.endsWith('o'));
+  if(pool==='inner') return all.filter(i=>i.endsWith('i'));
+  if(pool==='outer') return all.filter(i=>i.endsWith('o'));
+  if(pool==='bulls') return ['OB','IB'];
+  if(pool==='number') return numSel==='B' ? ['OB','IB'] : [numSel+'i', numSel+'o', numSel+'t', numSel+'d'];
+  return all;
+}
+function shCenter(id){
+  if(shIsBull(id)) return {x:BOARD_CX, y:BOARD_CY};
+  const p = shParse(id);
+  const idx = BOARD_ORDER.indexOf(p.num);
+  const ang = idx*18 + WEDGE_ROTATION;
+  const r = p.ring==='i' ? (R_BULL_OUTER+R_TRIPLE_IN)/2 : p.ring==='o' ? (R_TRIPLE_OUT+R_DOUBLE_IN)/2
+          : p.ring==='t' ? (R_TRIPLE_IN+R_TRIPLE_OUT)/2 : (R_DOUBLE_IN+R_DOUBLE_OUT)/2;
+  const [x,y] = polar(BOARD_CX, BOARD_CY, r, ang);
+  return {x:parseFloat(x), y:parseFloat(y)};
+}
+function shHighlight(id){
+  if(id==='IB') return {num:'B', seg:'bull'};
+  if(id==='OB') return {num:'B', seg:'single'};
+  const p = shParse(id);
+  return {num:p.num, seg: p.ring==='t' ? 'triple' : p.ring==='d' ? 'double' : p.ring==='i' ? 'singleInner' : 'singleOuter'};
+}
+function shLanded(num, mult, ring, point){
+  if(mult==='miss' || num==='M') return 'M';
+  if(num==='B') return mult==='bull' ? 'IB' : 'OB';
+  const n = parseInt(num,10);
+  if(mult==='double') return n+'d';
+  if(mult==='triple') return n+'t';
+  let r = ring;
+  if(r!=='inner' && r!=='outer') r = point ? warRingFromRadius(Math.hypot(point.x-BOARD_CX, point.y-BOARD_CY)) : 'inner';
+  return n + (r==='inner' ? 'i' : 'o');
+}
+function shShuffle(a){ a = a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function shHist(pid){
+  if(!state.sectionHuntHistory) state.sectionHuntHistory = {};
+  if(!state.sectionHuntHistory[pid]) state.sectionHuntHistory[pid] = {darts:[], sessions:[]};
+  return state.sectionHuntHistory[pid];
+}
+function shPickTargets(pool, numSel, rounds, pid){
+  const ids = shPoolIds(pool, numSel);
+  const out = [];
+  if(pool==='weak'){
+    const byG = {};
+    shHist(pid).darts.forEach(d=>{ const o = byG[d.g] || (byG[d.g]={n:0,h:0}); o.n++; o.h+=d.h; });
+    let bag = [];
+    while(out.length<rounds){
+      if(!bag.length) bag = ids.slice();
+      const w = bag.map(id=>{ const o = byG[id]; const rate = o ? (o.h+1)/(o.n+2) : 0.5; return 0.3 + 3*(1-rate) + (o ? 0 : 0.7); });
+      let tot = w.reduce((a,b)=>a+b,0), x = Math.random()*tot, k = 0;
+      while(k<w.length-1 && x>w[k]){ x -= w[k]; k++; }
+      out.push(bag[k]); bag.splice(k,1);
+    }
+    return out;
+  }
+  while(out.length<rounds){
+    let batch = shShuffle(ids);
+    if(out.length && batch[0]===out[out.length-1] && batch.length>1) batch.push(batch.shift());
+    out.push(...batch);
+  }
+  return out.slice(0, rounds);
+}
+function openSectionHuntSetup(){
+  ensurePracticePlayerDefault();
+  if(!state.shSetup) state.shSetup = {pool:'all', rounds:10, dpr:3, numSel:20};
+  state.screen = 'sectionHuntSetup';
+  render();
+}
+function startSectionHunt(){
+  const su = state.shSetup || {pool:'all', rounds:10, dpr:3, numSel:20};
+  const pid = state.practicePlayerId;
+  if(!pid) return;
+  state.sectionHunt = {
+    pid, pool:su.pool, numSel:su.numSel, dpr:su.dpr, rounds:su.rounds,
+    targets: shPickTargets(su.pool, su.numSel, su.rounds, pid),
+    idx:0, thrown:[], dots:[], sid:Date.now(), startedAt:Date.now(), sessionDarts:[], roundSummaries:[], phase:'active',
+  };
+  state.screen = 'sectionHuntActive';
+  render();
+}
+function shRecordDart(num, mult, point, ring){
+  const t = state.sectionHunt;
+  if(!t || t.phase!=='active') return;
+  if(practiceModePendingAdvance) return;
+  const target = t.targets[t.idx];
+  const ld = shLanded(num, mult, ring, point);
+  const rec = {s:t.sid, r:t.idx, n:t.thrown.length+1, t:Date.now(), g:target, l:ld, h: ld===target ? 1 : 0,
+               p: (mult==='miss' || ld==='M') ? 0 : personalBestDartValue(num, mult), c: cameraThrowInProgress ? 'c' : 't'};
+  if(ld!=='M' && point){
+    const ctr = shCenter(target), mm = 170/R_DOUBLE_OUT;
+    const dxp = point.x-ctr.x, dyp = point.y-ctr.y;
+    rec.x = +point.x.toFixed(1); rec.y = +point.y.toFixed(1);
+    rec.d = +(Math.hypot(dxp,dyp)*mm).toFixed(1);
+    rec.dx = +(dxp*mm).toFixed(1);
+    rec.dy = +(-dyp*mm).toFixed(1);
+    if(!shIsBull(target)){
+      const vx = ctr.x-BOARD_CX, vy = ctr.y-BOARD_CY, L = Math.hypot(vx,vy) || 1, ux = vx/L, uy = vy/L;
+      rec.rd = +((dxp*ux + dyp*uy)*mm).toFixed(1);
+      rec.td = +((dxp*(-uy) + dyp*ux)*mm).toFixed(1);
+    }
+  }
+  t.thrown.push(rec);
+  if(rec.x!==undefined) t.dots.push({x:rec.x, y:rec.y});
+  t.sessionDarts.push(rec);
+  const hist = shHist(t.pid);
+  hist.darts.push(rec);
+  if(hist.darts.length>6000) hist.darts.splice(0, hist.darts.length-6000);
+  persistState();
+  if(t.thrown.length>=t.dpr){
+    deferPracticeAdvance(()=>{
+      const th = t.thrown.slice();
+      const ds = th.filter(d=>d.d!==undefined).map(d=>d.d);
+      t.roundSummaries.push({g:target, hits:th.filter(d=>d.h).length, darts:th.length, avgD: ds.length ? ds.reduce((a,b)=>a+b,0)/ds.length : null});
+      t.thrown = []; t.dots = []; t.idx++;
+      if(t.idx>=t.targets.length) shFinish(t);
+    });
+    if(practiceModePendingAdvance) render();
+    return;
+  }
+  render();
+}
+function shFinish(t){
+  t.phase = 'summary';
+  const hist = shHist(t.pid);
+  hist.sessions.push({s:t.sid, t:t.startedAt, pool:t.pool, rounds:t.targets.length, dpr:t.dpr, n:t.sessionDarts.length, h:t.sessionDarts.filter(d=>d.h).length});
+  if(hist.sessions.length>400) hist.sessions.splice(0, hist.sessions.length-400);
+  state.screen = 'sectionHuntSummary';
+  persistState();
+}
+function shUndo(){
+  const t = state.sectionHunt;
+  if(!t || t.phase!=='active' || !t.thrown.length || practiceModePendingAdvance) return;
+  const rec = t.thrown.pop();
+  if(rec.x!==undefined) t.dots.pop();
+  t.sessionDarts.pop();
+  const h = shHist(t.pid).darts;
+  for(let i=h.length-1;i>=0;i--){ if(h[i]===rec){ h.splice(i,1); break; } }
+  persistState();
+  render();
+}
+function shLeave(){
+  const t = state.sectionHunt;
+  if(t && t.phase==='active' && t.sessionDarts.length){
+    const hist = shHist(t.pid);
+    hist.sessions.push({s:t.sid, t:t.startedAt, pool:t.pool, rounds:t.idx, dpr:t.dpr, n:t.sessionDarts.length, h:t.sessionDarts.filter(d=>d.h).length, partial:1});
+    persistState();
+  }
+  state.sectionHunt = null;
+  state.screen = 'practice';
+  render();
+}
+function shAgain(){ startSectionHunt(); }
+
+/* ---------- stats ---------- */
+function shMean(a){ return a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; }
+function shMedian(a){ if(!a.length) return null; const b = a.slice().sort((x,y)=>x-y), m = b.length>>1; return b.length%2 ? b[m] : (b[m-1]+b[m])/2; }
+function shSd(a){ if(a.length<2) return null; const m = shMean(a); return Math.sqrt(a.reduce((s,v)=>s+(v-m)*(v-m),0)/(a.length-1)); }
+function shStats(arr){
+  const n = arr.length;
+  const o = {n, hits:arr.filter(d=>d.h).length};
+  o.hitPct = n ? 100*o.hits/n : null;
+  const pos = arr.filter(d=>d.d!==undefined);
+  o.posN = pos.length;
+  o.avgD = shMean(pos.map(d=>d.d)); o.medD = shMedian(pos.map(d=>d.d));
+  o.bestD = pos.length ? Math.min(...pos.map(d=>d.d)) : null;
+  o.worstD = pos.length ? Math.max(...pos.map(d=>d.d)) : null;
+  o.w10 = pos.length ? 100*pos.filter(d=>d.d<=10).length/pos.length : null;
+  o.w20 = pos.length ? 100*pos.filter(d=>d.d<=20).length/pos.length : null;
+  o.w30 = pos.length ? 100*pos.filter(d=>d.d<=30).length/pos.length : null;
+  o.mx = shMean(pos.map(d=>d.dx)); o.my = shMean(pos.map(d=>d.dy));
+  o.sdx = shSd(pos.map(d=>d.dx)); o.sdy = shSd(pos.map(d=>d.dy));
+  o.group = null;
+  if(pos.length>=2){ const mx=o.mx, my=o.my; o.group = shMean(pos.map(d=>Math.hypot(d.dx-mx, d.dy-my))); }
+  const rt = arr.filter(d=>d.rd!==undefined);
+  o.rd = shMean(rt.map(d=>d.rd)); o.td = shMean(rt.map(d=>d.td));
+  o.pts = shMean(arr.map(d=>d.p));
+  o.byN = [1,2,3].map(k=>{ const a = arr.filter(d=>d.n===k); return {n:a.length, pct:a.length ? 100*a.filter(d=>d.h).length/a.length : null}; });
+  const visits = {};
+  arr.forEach(d=>{ const k = d.s+'|'+d.r; (visits[k] || (visits[k]=[])).push(d); });
+  const vs = Object.values(visits);
+  o.visits = vs.length;
+  o.visitAny = vs.length ? 100*vs.filter(v=>v.some(d=>d.h)).length/vs.length : null;
+  o.visitAll = vs.length ? 100*vs.filter(v=>v.length>=3 && v.every(d=>d.h)).length/vs.length : null;
+  o.perVisit = vs.length ? shMean(vs.map(v=>v.filter(d=>d.h).length)) : null;
+  let hs=0, ms=0, bh=0, bm=0;
+  arr.slice().sort((a,b)=>a.t-b.t).forEach(d=>{ if(d.h){ hs++; ms=0; } else { ms++; hs=0; } if(hs>bh) bh=hs; if(ms>bm) bm=ms; });
+  o.hitStreak = bh; o.missStreak = bm;
+  const miss = {};
+  arr.filter(d=>!d.h).forEach(d=>{ miss[d.l] = (miss[d.l]||0)+1; });
+  const nm = arr.filter(d=>!d.h).length;
+  o.topMiss = Object.entries(miss).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([id,c])=>({id, c, pct:100*c/nm}));
+  const gaps = [];
+  const srt = arr.slice().sort((a,b)=>a.t-b.t);
+  for(let i=1;i<srt.length;i++){ if(srt[i].s===srt[i-1].s && srt[i].r===srt[i-1].r){ const g = (srt[i].t-srt[i-1].t)/1000; if(g>0 && g<30) gaps.push(g); } }
+  o.pace = shMean(gaps);
+  o.left = pos.length ? 100*pos.filter(d=>d.dx<-3).length/pos.length : null;
+  o.right = pos.length ? 100*pos.filter(d=>d.dx>3).length/pos.length : null;
+  o.high = pos.length ? 100*pos.filter(d=>d.dy>3).length/pos.length : null;
+  o.low = pos.length ? 100*pos.filter(d=>d.dy<-3).length/pos.length : null;
+  return o;
+}
+function shF(v, dp){ return v==null ? '&mdash;' : v.toFixed(dp==null?0:dp); }
+function shPct(v){ return v==null ? '&mdash;' : v.toFixed(0)+'%'; }
+function shMm(v){ return v==null ? '&mdash;' : (v<10 ? v.toFixed(1) : v.toFixed(0))+' mm'; }
+function shBias(mx, my){
+  if(mx==null || my==null) return '&mdash;';
+  const px = Math.abs(mx)<2 ? '' : Math.abs(mx).toFixed(0)+' mm '+(mx<0?'left':'right');
+  const py = Math.abs(my)<2 ? '' : Math.abs(my).toFixed(0)+' mm '+(my<0?'low':'high');
+  return (px && py) ? px+', '+py : (px || py || 'centred');
+}
+function shSegBias(rd, td){
+  if(rd==null || td==null) return '&mdash;';
+  const a = Math.abs(rd)<2 ? '' : Math.abs(rd).toFixed(0)+' mm '+(rd<0?'in':'out');
+  const b = Math.abs(td)<2 ? '' : Math.abs(td).toFixed(0)+' mm '+(td<0?'anticlockwise':'clockwise');
+  return (a && b) ? a+', '+b : (a || b || 'centred');
+}
+function shDartWhere(d){
+  if(d.l==='M') return 'Off the board';
+  const where = d.h ? 'Hit' : shShort(d.l);
+  if(d.d===undefined) return where;
+  const dir = d.rd!==undefined ? shSegBias(d.rd, d.td) : shBias(d.dx, d.dy);
+  return where + ' &middot; ' + shMm(d.d) + ' from centre' + (dir==='centred' ? '' : ' &middot; ' + dir);
+}
+function shColor(p){
+  if(p==null) return 'rgba(255,255,255,0.06)';
+  if(p<15) return 'rgba(214,69,65,0.55)';
+  if(p<30) return 'rgba(230,126,34,0.55)';
+  if(p<50) return 'rgba(241,196,15,0.5)';
+  if(p<70) return 'rgba(139,195,74,0.5)';
+  return 'rgba(46,160,67,0.62)';
+}
+function shGrp(arr, keyFn){ const m = {}; arr.forEach(d=>{ const k = keyFn(d); (m[k] || (m[k]=[])).push(d); }); return m; }
+function shMiniTable(rows, head){
+  return `<table class="sh-tbl"><tr>${head.map((h,i)=>`<th style="${i?'text-align:right;':'text-align:left;'}">${h}</th>`).join('')}</tr>${rows.map(r=>`<tr>${r.map((c,i)=>`<td style="${i?'text-align:right;':'text-align:left;'}">${c}</td>`).join('')}</tr>`).join('')}</table>`;
+}
+
+/* ---------- screens ---------- */
+function renderSectionHuntSetup(){
+  const su = state.shSetup || (state.shSetup = {pool:'all', rounds:10, dpr:3, numSel:20});
+  const poolInfo = SH_POOLS.find(p=>p.val===su.pool);
+  const nums = [20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,'B'];
+  return `<div class="topbar"><div class="iconbtn" onclick="state.screen='practice'; render();">&#8592;</div><h1 style="color:var(--brass); font-size:19px;">Section Hunt</h1><div style="width:38px;"></div></div>
+  <div class="content">
+    <p style="color:var(--cream-dim); font-size:13px; margin:0 0 8px 0;">A random section lights up. Throw at it, and Oche keeps score of exactly where every dart lands.</p>
+    ${renderPracticePlayerChips()}
+    <div style="margin-top:14px;"><span class="field-label">Sections per session</span>
+      <div class="chip-wrap">${SH_ROUND_OPTS.map(n=>`<span class="chip ${su.rounds===n?'selected':''}" onclick="state.shSetup.rounds=${n}; render();">${n}</span>`).join('')}</div></div>
+    <div style="margin-top:14px;"><span class="field-label">Darts at each section</span>
+      <div class="chip-wrap">${[1,2,3].map(n=>`<span class="chip ${su.dpr===n?'selected':''}" onclick="state.shSetup.dpr=${n}; render();">${n}</span>`).join('')}</div></div>
+    <div class="expandable-opt-row" style="margin-top:14px;">
+      <div class="eor-header" onclick="state.shPoolOpen=!state.shPoolOpen; render();">
+        <span class="eor-label">Which sections</span>
+        <span class="eor-val">${poolInfo.label} <span class="eor-chev">${state.shPoolOpen?'&#9652;':'&#9662;'}</span></span>
+      </div>
+      ${state.shPoolOpen ? `<div class="eor-choices">${SH_POOLS.map(p=>`
+        <div class="eor-choice ${p.val===su.pool?'selected':''}" onclick="state.shSetup.pool='${p.val}'; state.shPoolOpen=false; render();">
+          <div class="eor-choice-label">${p.label}</div><div class="eor-choice-desc">${p.desc}</div></div>`).join('')}</div>` : `<p style="color:var(--cream-dim); font-size:12px; margin:6px 2px 0 2px;">${poolInfo.desc}</p>`}
+    </div>
+    ${su.pool==='number' ? `<div style="margin-top:10px;"><div class="chip-wrap">${nums.map(n=>`<span class="chip ${String(su.numSel)===String(n)?'selected':''}" onclick="state.shSetup.numSel='${n}'; render();">${n==='B'?'Bulls':n}</span>`).join('')}</div></div>` : ''}
+    <button class="btn btn-primary btn-full" style="margin-top:16px;" onclick="startSectionHunt()" ${state.practicePlayerId?'':'disabled'}>Start</button>
+    <button class="btn btn-secondary btn-full" style="margin-top:8px;" onclick="state.shStatsPid=state.practicePlayerId; state.screen='sectionHuntStats'; render();">All-time stats</button>
+  </div>`;
+}
+function shStatRows(r, s, a, hasSession){
+  const cell = (st, fn)=> st && st.n ? fn(st) : '&mdash;';
+  const rows = [
+    ['Darts', st=>st.n],
+    ['Hit rate', st=>shPct(st.hitPct)],
+    ['Avg distance from centre', st=>shMm(st.avgD)],
+    ['Grouping (tighter is better)', st=>shMm(st.group)],
+    ['Lands (on the board)', st=>shBias(st.mx, st.my)],
+    ['Lands (in the section)', st=>shSegBias(st.rd, st.td)],
+    ['Points per dart', st=>shF(st.pts,1)],
+  ];
+  return rows.map(([name, fn])=>`<tr><td style="text-align:left;">${name}</td><td>${cell(r,fn)}</td>${hasSession?`<td>${cell(s,fn)}</td>`:''}<td>${cell(a,fn)}</td></tr>`).join('');
+}
+function shScope(title, st, all){
+  if(!st || !st.n) return `<div class="sh-scope"><div class="sh-scope-t">${title}</div><div class="sh-scope-v">No darts yet</div></div>`;
+  return `<div class="sh-scope"><div class="sh-scope-t">${title}</div>
+    <div class="sh-scope-v"><b>${st.n}</b> dart${st.n===1?'':'s'} &middot; <b>${shPct(st.hitPct)}</b> hit${st.avgD!=null?' &middot; avg <b>'+shMm(st.avgD)+'</b>':''}</div>
+    ${st.group!=null?`<div class="sh-scope-s">Group ${shMm(st.group)}</div>`:''}
+    ${st.mx!=null?`<div class="sh-scope-s">Lands ${shBias(st.mx, st.my)}</div>`:''}
+    ${!all && st.rd!=null?`<div class="sh-scope-s">In the section: ${shSegBias(st.rd, st.td)}</div>`:''}
+    ${all && st.pts!=null?`<div class="sh-scope-s">${shF(st.pts,1)} points per dart</div>`:''}</div>`;
+}
+function renderSectionHuntActive(){
+  const t = state.sectionHunt;
+  if(!t) return renderSectionHuntSetup();
+  const target = t.targets[t.idx];
+  const hist = shHist(t.pid).darts;
+  const sRound = shStats(t.thrown);
+  const sSeg = shStats(t.sessionDarts.filter(d=>d.g===target));
+  const aSeg = shStats(hist.filter(d=>d.g===target));
+  const sAll = shStats(t.sessionDarts);
+  const aAll = shStats(hist);
+  const waiting = !!practiceModePendingAdvance;
+  const dartsShown = t.thrown.map((d,i)=>`<div class="sh-dart ${d.h?'hit':'miss'}"><b>${i+1}</b> ${d.h?'&#10003;':'&#10007;'} ${shDartWhere(d)}</div>`).join('');
+  return `<div class="game-header-row">
+    <div><div class="round-label">SECTION</div><div class="round-value">${Math.min(t.idx+1,t.targets.length)} of ${t.targets.length}</div></div>
+    <div class="game-title-center">Section Hunt</div>
+    <div style="text-align:right;">${renderCameraHelpTrigger()}</div>
+  </div>
+  <div class="board-area"><div class="board-wrap" id="mainDartboardWrap">${renderDartboardSVG(null, shHighlight(target), t.dots, null)}</div></div>
+  ${FOOTER_MARKER}<div class="panel-resize-handle" onpointerdown="startPanelResizeDrag(event)"></div>
+  <div class="content sh-panel" style="padding-top:8px;">
+    <div class="sh-target"><div class="sh-tname">${shLabel(target)}</div><div class="sh-tsub">${shSub(target)}</div>
+      <div class="sh-tdart">${waiting ? 'Pull your darts to continue' : 'Dart '+Math.min(t.thrown.length+1,t.dpr)+' of '+t.dpr}</div></div>
+    ${dartsShown ? `<div class="sh-darts">${dartsShown}</div>` : ''}
+    <div class="sh-sec">This section</div>
+    ${shScope('This round', sRound)}${shScope('This session', sSeg)}${shScope('All time', aSeg)}
+    <div class="sh-sec">Everything</div>
+    ${shScope('This session', sAll, 1)}${shScope('All time', aAll, 1)}
+    <div class="btn-row" style="margin-top:12px; gap:8px;">
+      <button class="btn btn-secondary" onclick="shUndo()" ${t.thrown.length && !waiting ? '' : 'disabled'}>Undo dart</button>
+      <button class="btn btn-secondary" onclick="recordMiss()" ${waiting ? 'disabled' : ''}>Miss</button>
+      <button class="btn btn-secondary" onclick="shLeave()">Leave</button>
+    </div>
+  </div>`;
+}
+function shOverallTable(st){
+  return shMiniTable([
+    ['Darts / hits', st.n+' / '+st.hits],
+    ['Hit rate', shPct(st.hitPct)],
+    ['Average distance from the centre of the target', shMm(st.avgD)],
+    ['Median / best / worst distance', shMm(st.medD)+' / '+shMm(st.bestD)+' / '+shMm(st.worstD)],
+    ['Within 10 / 20 / 30 mm', shPct(st.w10)+' / '+shPct(st.w20)+' / '+shPct(st.w30)],
+    ['Grouping (average spread)', shMm(st.group)],
+    ['Spread sideways / up-down (std dev)', shMm(st.sdx)+' / '+shMm(st.sdy)],
+    ['Lands (on the board)', shBias(st.mx, st.my)],
+    ['Lands (in the section)', shSegBias(st.rd, st.td)],
+    ['Misses go left / right / high / low', shPct(st.left)+' / '+shPct(st.right)+' / '+shPct(st.high)+' / '+shPct(st.low)],
+    ['Hit rate on dart 1 / 2 / 3', st.byN.map(b=>shPct(b.pct)).join(' / ')],
+    ['Rounds with at least one hit', shPct(st.visitAny)],
+    ['Rounds where every dart hit', shPct(st.visitAll)],
+    ['Hits per round', shF(st.perVisit,2)],
+    ['Longest hit streak / miss streak', st.hitStreak+' / '+st.missStreak],
+    ['Points per dart', shF(st.pts,1)],
+    ['Time between darts', st.pace==null ? '&mdash;' : st.pace.toFixed(1)+' s'],
+  ], ['', '']);
+}
+function shRingTable(arr){
+  const g = shGrp(arr, d=>shRingOf(d.g));
+  const rows = ['i','o','t','d','bull'].map(k=>{ const st = shStats(g[k]||[]); return [SH_RING_NAMES[k], st.n, shPct(st.hitPct), shMm(st.avgD), shMm(st.group)]; });
+  return shMiniTable(rows, ['Section type','Darts','Hit','Avg dist','Group']);
+}
+function shMissTable(st){
+  if(!st.topMiss.length) return '<p class="sh-note">No misses yet.</p>';
+  return shMiniTable(st.topMiss.map(m=>[shShort(m.id), m.c, shPct(m.pct)]), ['Misses usually land on','Count','Share']);
+}
+function renderSectionHuntSummary(){
+  const t = state.sectionHunt;
+  if(!t) return renderSectionHuntSetup();
+  const all = shHist(t.pid).darts;
+  const prev = shStats(all.filter(d=>d.s!==t.sid));
+  const st = shStats(t.sessionDarts);
+  const delta = (prev.n && st.hitPct!=null) ? st.hitPct - prev.hitPct : null;
+  const gSeg = shGrp(t.sessionDarts, d=>d.g);
+  const segRows = Object.entries(gSeg).map(([id,a])=>({id, st:shStats(a)})).sort((a,b)=>(b.st.hitPct-a.st.hitPct)||((a.st.avgD||999)-(b.st.avgD||999)));
+  return `<div class="topbar"><h1 style="color:var(--brass); font-size:19px; text-align:center; width:100%;">Session complete</h1></div>
+  <div class="content sh-panel sh-wide">
+    <div class="sh-big">${shPct(st.hitPct)}<span>${st.hits} of ${st.n} darts hit</span></div>
+    ${delta==null ? '<p class="sh-note">This is your first session, so there is nothing to compare with yet.</p>' : `<p class="sh-note">${delta>=0?'Up':'Down'} ${Math.abs(delta).toFixed(0)} points on your earlier average of ${shPct(prev.hitPct)}.</p>`}
+    <div class="sh-sec">This session</div>${shOverallTable(st)}
+    <div class="sh-sec">By section type</div>${shRingTable(t.sessionDarts)}
+    <div class="sh-sec">Round by round</div>
+    ${shMiniTable(t.roundSummaries.map((r,i)=>[(i+1)+'. '+shLabel(r.g), r.hits+'/'+r.darts, shMm(r.avgD)]), ['Section','Hits','Avg dist'])}
+    <div class="sh-sec">Best and worst this session</div>
+    ${shMiniTable([['Best', segRows.length?shLabel(segRows[0].id):'&mdash;', segRows.length?shPct(segRows[0].st.hitPct):''], ['Worst', segRows.length?shLabel(segRows[segRows.length-1].id):'&mdash;', segRows.length?shPct(segRows[segRows.length-1].st.hitPct):'']], ['','Section','Hit'])}
+    <div class="sh-sec">Where misses went</div>${shMissTable(st)}
+    <button class="btn btn-primary btn-full" style="margin-top:14px;" onclick="shAgain()">Play again</button>
+    <button class="btn btn-secondary btn-full" style="margin-top:8px;" onclick="state.shStatsPid=state.sectionHunt.pid; state.screen='sectionHuntStats'; render();">All-time stats</button>
+    <button class="btn btn-secondary btn-full" style="margin-top:8px;" onclick="state.sectionHunt=null; state.screen='practice'; render();">Done</button>
+  </div>`;
+}
+function shLandingMap(arr){
+  const pts = arr.filter(d=>d.x!==undefined).slice(-150).map(d=>({x:d.x, y:d.y}));
+  if(!pts.length) return '<p class="sh-note">No dart positions recorded yet.</p>';
+  return `<div style="max-width:340px; margin:6px auto 0 auto;">${renderDartboardSVG(null, null, pts, null, 'void(0)', 'void')}</div><p class="sh-note" style="text-align:center;">Your last ${pts.length} darts</p>`;
+}
+function renderSectionHuntStats(){
+  const pid = state.shStatsPid || state.practicePlayerId;
+  const player = state.players.find(p=>p.id===pid);
+  const arr = shHist(pid).darts;
+  const st = shStats(arr);
+  const chips = state.players.map(p=>`<span class="chip ${p.id===pid?'selected':''}" onclick="state.shStatsPid='${p.id}'; render();">${p.emoji||''} ${p.name}</span>`).join('');
+  const head = `<div class="topbar"><div class="iconbtn" onclick="state.screen=state.sectionHunt&&state.sectionHunt.phase==='summary'?'sectionHuntSummary':'sectionHuntSetup'; render();">&#8592;</div><h1 style="color:var(--brass); font-size:19px;">Section Hunt stats</h1><div style="width:38px;"></div></div>`;
+  if(!arr.length) return `${head}<div class="content"><div class="chip-wrap">${chips}</div><p class="sh-note" style="margin-top:12px;">${player?player.name:'This player'} has no Section Hunt darts yet. Play a session and the stats build up here.</p></div>`;
+  const byNum = shGrp(arr, d=>shIsBull(d.g)?'B':String(shParse(d.g).num));
+  const numCells = [20,19,18,17,16,15,14,13,12,11,10,9,8,7,6,5,4,3,2,1,'B'].map(n=>{
+    const s2 = shStats(byNum[String(n)]||[]);
+    return `<div class="sh-cell" style="background:${shColor(s2.hitPct)};" onclick="state.shNum='${n}'; render();"><b>${n}</b><span>${s2.n?shPct(s2.hitPct):'&ndash;'}</span></div>`;
+  }).join('');
+  const sel = String(state.shNum || '20');
+  const selIds = sel==='B' ? ['OB','IB'] : [sel+'i', sel+'o', sel+'t', sel+'d'];
+  const byG = shGrp(arr, d=>d.g);
+  const segs = Object.entries(byG).map(([id,a])=>({id, st:shStats(a)})).filter(x=>x.st.n>=5);
+  const worst = segs.slice().sort((a,b)=>a.st.hitPct-b.st.hitPct).slice(0,8);
+  const best = segs.slice().sort((a,b)=>b.st.hitPct-a.st.hitPct).slice(0,8);
+  const sess = shHist(pid).sessions.slice(-15);
+  const sessBars = sess.map(s=>{ const p = s.n ? 100*s.h/s.n : 0; return `<div class="sh-bar" title="${s.n} darts"><div style="height:${Math.max(3,p)}%;background:${shColor(p)};"></div><span>${p.toFixed(0)}</span></div>`; }).join('');
+  return `${head}<div class="content sh-panel sh-wide">
+    <div class="chip-wrap">${chips}</div>
+    <div class="sh-sec">All time &middot; ${player?player.name:''}</div>${shOverallTable(st)}
+    <div class="sh-sec">By section type</div>${shRingTable(arr)}
+    <div class="sh-sec">By number (tap one for detail)</div><div class="sh-grid">${numCells}</div>
+    <div class="sh-sec">${sel==='B'?'Bulls':'Number '+sel}</div>
+    ${shMiniTable(selIds.map(id=>{ const s2 = shStats(byG[id]||[]); return [shLabel(id), s2.n, shPct(s2.hitPct), shMm(s2.avgD), shMm(s2.group), shBias(s2.mx,s2.my)]; }), ['Section','Darts','Hit','Avg dist','Group','Lands'])}
+    <div class="sh-sec">Weakest sections (5+ darts)</div>
+    ${worst.length ? shMiniTable(worst.map(x=>[shLabel(x.id), x.st.n, shPct(x.st.hitPct), shMm(x.st.avgD)]), ['Section','Darts','Hit','Avg dist']) : '<p class="sh-note">Needs 5 or more darts at a section.</p>'}
+    <div class="sh-sec">Strongest sections (5+ darts)</div>
+    ${best.length ? shMiniTable(best.map(x=>[shLabel(x.id), x.st.n, shPct(x.st.hitPct), shMm(x.st.avgD)]), ['Section','Darts','Hit','Avg dist']) : '<p class="sh-note">Needs 5 or more darts at a section.</p>'}
+    <div class="sh-sec">Where misses go</div>${shMissTable(st)}
+    <div class="sh-sec">Hit rate by session (last ${sess.length})</div><div class="sh-bars">${sessBars}</div>
+    <div class="sh-sec">Where your darts land</div>${shLandingMap(arr)}
+    <button class="btn btn-secondary btn-full" style="margin-top:14px;" onclick="state.screen='sectionHuntSetup'; render();">Back to Section Hunt</button>
+  </div>`;
+}
+(function(){
+  const css = document.createElement('style');
+  css.textContent = `
+  .sh-panel{padding-bottom:30px;}
+  .sh-wide{width:100%; max-width:860px; margin:0 auto; box-sizing:border-box;}
+  .sh-wide .sh-tbl{font-size:15px;}
+  .sh-wide .sh-note{font-size:14px;}
+  .sh-target{text-align:center; margin-bottom:6px;}
+  .sh-tname{font-family:'Oswald',sans-serif; font-size:30px; font-weight:700; color:var(--brass); letter-spacing:.02em; line-height:1.1;}
+  .sh-tsub{color:var(--cream-dim); font-size:12px;}
+  .sh-tdart{margin-top:4px; font-family:'Oswald',sans-serif; font-size:16px; color:var(--cream);}
+  .sh-darts{display:grid; gap:4px; margin:8px 0;}
+  .sh-dart{padding:6px 10px; border-radius:8px; font-size:13px; background:rgba(255,255,255,.07);}
+  .sh-dart.hit{border-left:5px solid #2ea043;} .sh-dart.miss{border-left:5px solid #d64541;}
+  .sh-sec{margin:14px 0 4px 0; font-family:'Oswald',sans-serif; font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--brass);}
+  .sh-tbl{width:100%; border-collapse:collapse; font-size:13px;}
+  .sh-tbl th{font-weight:600; color:var(--cream-dim); padding:4px 6px; border-bottom:1px solid rgba(255,255,255,.15);}
+  .sh-tbl td{padding:4px 6px; border-bottom:1px dashed rgba(255,255,255,.1); color:var(--cream);}
+  .sh-tbl td:not(:first-child){text-align:right;}
+  .sh-note{color:var(--cream-dim); font-size:12px; margin:4px 2px;}
+  .sh-big{text-align:center; font-family:'Oswald',sans-serif; font-size:64px; font-weight:700; color:var(--brass); line-height:1;}
+  .sh-big span{display:block; font-size:14px; font-weight:400; color:var(--cream-dim); margin-top:4px;}
+  .sh-grid{display:grid; grid-template-columns:repeat(7,1fr); gap:5px;}
+  .sh-cell{border-radius:8px; padding:6px 2px; text-align:center; cursor:pointer; font-size:12px; color:var(--cream);}
+  .sh-cell b{display:block; font-family:'Oswald',sans-serif; font-size:17px;}
+  .sh-bars{display:flex; align-items:flex-end; gap:4px; height:90px;}
+  .sh-bar{flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:stretch; font-size:10px; text-align:center; color:var(--cream-dim);}
+  .sh-bar div{border-radius:3px 3px 0 0;}
+  .sh-scope{background:rgba(255,255,255,.06); border-radius:8px; padding:6px 9px; margin:5px 0;}
+  .sh-scope-t{font-family:'Oswald',sans-serif; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--cream-dim);}
+  .sh-scope-v{font-size:14px; color:var(--cream);} .sh-scope-v b{color:var(--brass);}
+  .sh-scope-s{font-size:12px; color:var(--cream-dim);}
+  `;
+  document.head.appendChild(css);
 })();
 
 /* ========================= CUSTOM GAME ENGINE ========================= */
@@ -5328,7 +5839,8 @@ function renderDartboardSVG(pending, targetHighlight, hitPoint, ownerLabels, mis
     highlights.forEach(th=>{
       if(th.num!=='B' && String(th.num)===String(num)){
         const seg = th.seg;
-        if(seg==='any'||seg==='single'){ addHighlight(wedgePath(cx,cy,rTripleOut,rDoubleIn,aStart,aEnd),th.style); addHighlight(wedgePath(cx,cy,rBullOuter,rTripleIn,aStart,aEnd),th.style); }
+        if(seg==='any'||seg==='single'||seg==='singleOuter'){ addHighlight(wedgePath(cx,cy,rTripleOut,rDoubleIn,aStart,aEnd),th.style); }
+        if(seg==='any'||seg==='single'||seg==='singleInner'){ addHighlight(wedgePath(cx,cy,rBullOuter,rTripleIn,aStart,aEnd),th.style); }
         if(seg==='any'||seg==='double'){ addHighlight(wedgePath(cx,cy,rDoubleIn,rDoubleOut,aStart,aEnd),th.style); }
         if(seg==='any'||seg==='triple'){ addHighlight(wedgePath(cx,cy,rTripleIn,rTripleOut,aStart,aEnd),th.style); }
       }
@@ -5642,6 +6154,10 @@ function commitBoardThrowCore(c){
   if(c.seg==='bullinner'){ num='B'; mult='bull'; }
   else if(c.seg==='bullouter'){ num='B'; mult='single'; }
   else { num=parseInt(c.num,10); mult=c.seg; }
+  if(state.screen==='sectionHuntActive'){
+    shRecordDart(num, mult, c.point, c.ring);
+    return;
+  }
   if(state.screen==='proRoutine'){
     proRoutineRecordDart(num, mult, c.point);
     return;
@@ -5776,7 +6292,7 @@ function dispatchThrowCore(num, segType){
       else { x01EndTurn(s); if(s.complete) finishX01Game(s); }
     }
   } else if(s.kind==='cricket'){
-    const validNums = [20,19,18,17,16,15,'B'];
+    const validNums = cricketNumsOf(s);
     const targetNum = num==='B' ? 'B' : num;
     if(!validNums.includes(targetNum)){ /* off-cricket-number hit: show what actually landed, just doesn't count */
       state.session.currentTurnDarts.push({label:fullDartLabel(num, segType), offTarget:true, num:null, marksHit:0, pointsScored:0});
@@ -5841,6 +6357,7 @@ function recordMiss(){
   if(state.screen==='closeoutTrainerActive'){ closeoutTrainerRecordDart(0,'miss'); return; }
   if(state.screen==='theLadderActive'){ ladderRecordDart(0,'miss',null); return; }
   if(state.screen==='ladderProActive'){ ladderProRecordDart(0,'miss',null); return; }
+  if(state.screen==='sectionHuntActive'){ shRecordDart('M','miss',null,null); return; }
   const s = state.session;
   if(!s) return;
   const pid = currentSessionPlayerId(s);
@@ -6783,7 +7300,7 @@ function finishX01Game(s){
 function finishCricketGame(s){
   const winner = state.players.find(p=>p.id===s.winnerId);
   buildAndShowReview({
-    type:'Cricket', gameType:'cricket', name:'Cricket ('+s.variant+')',
+    type:'Cricket', gameType:'cricket', name:(s.nums && s.nums.length>7 ? 'Tactics' : 'Cricket')+' ('+s.variant+')',
     winnerId: s.winnerId, winnerName: winner?winner.name:'Unknown',
     detail:'Closed all numbers first.',
     participantIds: s.participants.map(p=>p.playerId), throwCounts: participantThrowCounts(s), session:s,
@@ -7775,7 +8292,7 @@ function ensureGameOptionsInitialized(){
   state.gameOptions = {
     startScore: state.pendingGameId==='301'?301:501, inRule:'straight', outRule:'double', guidance:'beginner', variant:'standard',
     includeBull:false, advanceMode:'standard', rounds: state.pendingGameId==='shanghai'?20:8, startingLives:5,
-    callShotMaxDarts:3, callShotWord:'', callShotMode:'single', callShotNumTargets:2, callShotOrderMatters:true,
+    cricketRange:'standard', callShotMaxDarts:3, callShotWord:'', callShotMode:'single', callShotNumTargets:2, callShotOrderMatters:true,
     halveitPreset:'classic', halveitTargets:[20,19,18,17,16,15,'B'], halveitOrder:'sequence', halveitBooster:'off',
     bullMode:'separate', ringMode:'combined', lockMode:'off', hmbCap:5, hmbTarget:100, wkTarget:500, wkTiming:'landed', wkSpeed:1, slotsTarget:200, slotsNeed:{}, cricketNeed:{}, whRounds:5, whBank:500, whBlind:false, showHits:false, islStyle:'pieces', islRounds:10,
     ...remembered,
@@ -8869,6 +9386,10 @@ function render(){
     case 'throwAnalyzerSetup': html = renderThrowAnalyzerSetup(); break;
     case 'throwAnalyzer': html = renderThrowAnalyzer(); break;
     case 'pinpointActive': html = renderPinpointActive(); break;
+    case 'sectionHuntSetup': html = renderSectionHuntSetup(); break;
+    case 'sectionHuntActive': html = renderSectionHuntActive(); break;
+    case 'sectionHuntSummary': html = renderSectionHuntSummary(); break;
+    case 'sectionHuntStats': html = renderSectionHuntStats(); break;
     case 'camTrainActive': html = renderCamTrainActive(); break;
     case 'camTrainResults': html = renderCamTrainResults(); break;
     case 'proRoutine': html = renderProRoutine(); break;
@@ -9065,14 +9586,13 @@ function lastPlayedNote(){
   return `<div class="gp-last">Last played <b>${h.name||'a game'}</b>${ago?' · '+ago:''}</div>`;
 }
 const PRACTICE_TILES = [
+  ['Section Hunt','Random sections, deep stats','openSectionHuntSetup()'],
   ['Progress Tracker Pro','Long-term laps, tied to a player',"state.screen='ladderProPlayerPicker'; render();"],
   ['Progress Tracker','Work round the board, five rounds',"state.screen='theLadderSetup'; render();"],
   ['Closeout Trainer','Three hits of one segment type',"state.screen='closeoutTrainerSetup'; render();"],
   ['Pro Routine','Six-phase session, about 130 darts','startProRoutine()'],
   ['Throw Analyzer','Throw at a dot, get one suggestion',"state.screen='throwAnalyzerSetup'; render();"],
   ['Pinpoint','Pick a spot, build a heat map','startPinpoint()'],
-  ['Camera Training','Teach the camera: one dart per circle, tap where it landed',"startCamTrain('pos')"],
-  ['Camera Angles','Push darts in at set tilts to see how angle fools the camera',"startCamTrain('angle')"],
   ['Section Trainer','Drill one section of the board','openSectionSetup()'],
   ['Blackout','Throw without seeing the score','openBlackoutSetup()'],
 ];
@@ -9163,6 +9683,13 @@ function renderPracticeTab(){
       </div>
     </div>
     <div class="card" style="border:1px solid var(--brass);">
+      <div class="card-row"><h3>Section Hunt</h3><span class="badge live">New</span></div>
+      <p class="desc">A random section of the board lights up: an inner single, outer single, treble, double or a bull. Throw at it, and Oche logs exactly where every dart lands. Live stats for each section, plus a summary for the round, the session and all time: hit rate, grouping, bias, how far you miss and which way.</p>
+      <div class="btn-row">
+        <button class="btn btn-primary" onclick="openSectionHuntSetup()">Start</button>
+      </div>
+    </div>
+    <div class="card" style="border:1px solid var(--brass);">
       <div class="card-row"><h3>Pinpoint</h3><span class="badge live">New</span></div>
       <p class="desc">Pick one exact spot anywhere on the board — not a number, not a ring, just a point — and throw at it for as long as you want. Every dart becomes a colored dot on a live heat map, green dead-center fading fast to red the further off you land. No scoring, no rounds, nothing saved — just a visual read on which direction your misses tend to drift.</p>
       <div class="btn-row">
@@ -9182,20 +9709,6 @@ function renderPracticeTab(){
       <p class="desc">Every section of the board starts lit up. Close a section and it blacks out for good — clear the whole board to finish. Configurable from a quick, casual pass to a genuinely brutal challenge.</p>
       <div class="btn-row">
         <button class="btn btn-primary" onclick="openBlackoutSetup()">Start</button>
-      </div>
-    </div>
-    <div class="card" style="border:1px solid var(--brass);">
-      <div class="card-row"><h3>Camera Training</h3><span class="badge live">New</span></div>
-      <p class="desc">Teach the camera. A circle lights up, you throw one dart into it, then tap where it really landed in a zoom panel. About 24 darts; the camera learns as you go and you see your average miss shrink.</p>
-      <div class="btn-row">
-        <button class="btn btn-primary" onclick="startCamTrain('pos')">Start</button>
-      </div>
-    </div>
-    <div class="card" style="border:1px solid var(--brass);">
-      <div class="card-row"><h3>Camera Angles</h3><span class="badge live">New</span></div>
-      <p class="desc">Push darts in by hand at set tilts (up, down, left, right, steep) so we can see how the angle of a dart fools the camera. About 26 darts. Logged only; the camera does not learn from these.</p>
-      <div class="btn-row">
-        <button class="btn btn-primary" onclick="startCamTrain('angle')">Start</button>
       </div>
     </div>
   </div>
@@ -9485,6 +9998,13 @@ function renderGameOptionsBody(){
     <p style="margin-top:4px;"><a class="linklike" onclick="openCheckoutTable('playerSetup', state.gameOptions.outRule)">Preview the checkout table &#9656;</a></p>`;
   } else if(id==='cricket'){
     body += `
+    <div>
+      <span class="field-label">Numbers</span>
+      <div class="gchip-wrap">${chip('Cricket: 15 to 20 + Bull','cricketRange','standard')}${chip('Tactics: 10 to 20 + Bull','cricketRange','tactics')}</div>
+      <div class="option-legend">
+        <div class="leg-item ${o.cricketRange==='tactics'?'active-leg':''}"><b>Tactics</b> &mdash; same rules, but you close every number from 10 to 20 plus the bull. A longer game. It works with every scoring option below.</div>
+      </div>
+    </div>
     <div>
       <span class="field-label">Cricket Variant</span>
       <div class="gchip-wrap">${chip('Standard','variant','standard')}${chip('No Score','variant','noscore')}${chip('Cut Throat','variant','cutthroat')}</div>
@@ -9974,7 +10494,6 @@ function settingsPageBoard(){
       <span class="field-label">Detection source</span>
       <div class="chip-wrap">
         <span class="chip ${!usingSingleCam()?'selected':''}" onclick="setDetectionSource('autodarts')">Autodarts board (3 cameras)</span>
-        <span class="chip ${usingSingleCam()?'selected':''}" onclick="setDetectionSource('singlecam')">Single camera (travel)</span>
       </div>
     </div>
     ${usingSingleCam() ? `
@@ -10177,7 +10696,7 @@ function renderCamSetup(){
   const chip=(label,val)=>`<span class="chip ${(usingSingleCam()?'singlecam':'autodarts')===val?'selected':''}" onclick="setDetectionSource('${val}')">${label}</span>`;
   const single = usingSingleCam();
   return `<p class="info-note" style="margin:0;">Follow these in order. Each step ticks off by itself.</p>
-    ${step(1,true,'Choose your camera setup','Autodarts board is the 3-camera setup at home. Single camera is the travel program on a laptop.',`<div class="chip-wrap">${chip('Autodarts board (3 cameras)','autodarts')}${chip('Single camera (travel)','singlecam')}</div>`)}
+    ${step(1,true,'Choose your camera setup','Autodarts board is the 3-camera setup at home.',`<div class="chip-wrap">${chip('Autodarts board (3 cameras)','autodarts')}</div>`)}
     ${step(2,!!boardManagerBase(), single?'Enter the program address':'Enter the darts PC address', single?'Usually 127.0.0.1:3180 when dartscan runs on this same Mac. Start it with ./dart run in the dartscan folder.':'The IP address of the PC the cameras are plugged into, for example 10.0.0.13.',
       `<input class="input" style="max-width:260px;" placeholder="${single?'127.0.0.1:3180':'10.0.0.13'}" value="${single?state.settings.singleCamHost:state.settings.boardManagerHost}" onchange="setSetting('${single?'singleCamHost':'boardManagerHost'}', this.value.trim()); disconnectBoardManager();">`)}
     ${step(3,connected,'Connect','Oche reaches the camera software over your network.',connected?`<button class="btn btn-secondary" style="flex:none; padding:8px 16px;" onclick="disconnectBoardManager()">Disconnect</button>`:`<button class="btn btn-primary" style="flex:none; padding:8px 16px;" onclick="connectBoardManager()">Connect</button><button class="btn btn-secondary" style="flex:none; padding:8px 16px;" onclick="camTestConnection()">Test connection</button>`)}
@@ -10698,7 +11217,7 @@ let boardManagerTakeoutSeenAt = 0; // v8.1: last time the board reported anythin
 // Which detector Oche polls. 'autodarts' (default) is the home Board Manager
 // exactly as before; 'singlecam' points the very same poller at the
 // single-camera program, which serves the same /api/state contract.
-function usingSingleCam(){ return state.settings.detectionSource === 'singlecam'; }
+function usingSingleCam(){ return false; }
 function singleCamBase(){
   let h = (state.settings.singleCamHost || '').trim() || '127.0.0.1:3180';
   h = h.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
@@ -11954,7 +12473,7 @@ function renderTipsSection(s){
     }
   } else if(s.kind==='cricket'){
     const p = cricketCurrent(s);
-    const open = CRICKET_NUMS.filter(n=>!cricketNumClosed(p,n));
+    const open = cricketNumsOf(s).filter(n=>!cricketNumClosed(p,n));
     const nextTarget = open[0];
     let big, small;
     if(nextTarget!==undefined){
@@ -12416,7 +12935,7 @@ function renderChalkboard(s){
       ${right.map((p,i)=>nameCell(p,i+left.length)).join('')}
     </div>
     <div class="cb-rows">
-      ${CRICKET_NUMS.map(num=>`<div class="cb-row" style="grid-template-columns:${cols};">
+      ${cricketNumsOf().map(num=>`<div class="cb-row" style="grid-template-columns:${cols};">
         ${left.map(p=>markCell(p,num)).join('')}
         <div class="cb-num">${num==='B'?'B':num}</div>
         ${right.map(p=>markCell(p,num)).join('')}
@@ -12427,7 +12946,7 @@ function renderChalkboard(s){
 }
 function renderCricketBoard(s){
   return `<div class="score-strip">${s.participants.map((p,i)=>{
-    const closedCount = CRICKET_NUMS.filter(n=>cricketNumClosed(p,n)).length;
+    const closedCount = cricketNumsOf(s).filter(n=>cricketNumClosed(p,n)).length;
     return `
       <div class="score-card ${i===s.currentIdx?'active':''}">
         <div class="pname">${i===s.currentIdx?'<span class="dartpip">&#9679;</span>':''} ${playerName(p.playerId)}</div>
@@ -12776,7 +13295,7 @@ function getCurrentGameTargetHighlightRaw(s){
   }
   if(s.kind==='cricket'){
     const p = cricketCurrent(s);
-    const open = CRICKET_NUMS.filter(n=>!cricketNumClosed(p,n));
+    const open = cricketNumsOf(s).filter(n=>!cricketNumClosed(p,n));
     const next = open[0];
     if(next===undefined) return null;
     return next==='B' ? {num:'B', seg:'any'} : {num:next, seg:'any'};
@@ -12900,7 +13419,7 @@ function renderNumberGrid(s){
   if(s.kind==='cricket'){
     const p = cricketCurrent(s);
     return `<div class="numgrid" style="grid-template-columns:repeat(4,1fr);">
-      ${CRICKET_NUMS.map(n=>{
+      ${cricketNumsOf(s).map(n=>{
         const closed = cricketNumClosed(p,n);
         return n==='B' ? splitBullBtn(false, closed) : splitNumBtn(n, false, closed);
       }).join('')}
