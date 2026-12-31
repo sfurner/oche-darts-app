@@ -1162,7 +1162,7 @@ function pickPlayerEmoji(){
 // Version number shown in the sidebar footer for deploy verification.
 // Bump the whole number for a major change (a new game, a big rework),
 // bump the decimal for a smaller change like this one.
-const BUILD_STAMP = 'v11.0 SECTION HUNT';
+const BUILD_STAMP = 'v11.1 SHORT STATS';
 /* ===== v7.2 diagnostics: a ring buffer of timed events, exportable from Settings > About and data ===== */
 const DBG = {log:[], max:6000, t0:performance.now(), inflight:0, maxInflight:0,
   poll:{n:0, err:0, latSum:0, latMax:0, last:0}, render:{n:0, sum:0, max:0, last:0}, persist:{n:0, sum:0, max:0, last:0, len:0},
@@ -3901,13 +3901,6 @@ function shSegBias(rd, td){
   const b = Math.abs(td)<2 ? '' : Math.abs(td).toFixed(0)+' mm '+(td<0?'anticlockwise':'clockwise');
   return (a && b) ? a+', '+b : (a || b || 'centred');
 }
-function shDartWhere(d){
-  if(d.l==='M') return 'Off the board';
-  const where = d.h ? 'Hit' : shShort(d.l);
-  if(d.d===undefined) return where;
-  const dir = d.rd!==undefined ? shSegBias(d.rd, d.td) : shBias(d.dx, d.dy);
-  return where + ' &middot; ' + shMm(d.d) + ' from centre' + (dir==='centred' ? '' : ' &middot; ' + dir);
-}
 function shColor(p){
   if(p==null) return 'rgba(255,255,255,0.06)';
   if(p<15) return 'rgba(214,69,65,0.55)';
@@ -3961,27 +3954,21 @@ function shStatRows(r, s, a, hasSession){
   ];
   return rows.map(([name, fn])=>`<tr><td style="text-align:left;">${name}</td><td>${cell(r,fn)}</td>${hasSession?`<td>${cell(s,fn)}</td>`:''}<td>${cell(a,fn)}</td></tr>`).join('');
 }
-function shScope(title, st, all){
-  if(!st || !st.n) return `<div class="sh-scope"><div class="sh-scope-t">${title}</div><div class="sh-scope-v">No darts yet</div></div>`;
-  return `<div class="sh-scope"><div class="sh-scope-t">${title}</div>
-    <div class="sh-scope-v"><b>${st.n}</b> dart${st.n===1?'':'s'} &middot; <b>${shPct(st.hitPct)}</b> hit${st.avgD!=null?' &middot; avg <b>'+shMm(st.avgD)+'</b>':''}</div>
-    ${st.group!=null?`<div class="sh-scope-s">Group ${shMm(st.group)}</div>`:''}
-    ${st.mx!=null?`<div class="sh-scope-s">Lands ${shBias(st.mx, st.my)}</div>`:''}
-    ${!all && st.rd!=null?`<div class="sh-scope-s">In the section: ${shSegBias(st.rd, st.td)}</div>`:''}
-    ${all && st.pts!=null?`<div class="sh-scope-s">${shF(st.pts,1)} points per dart</div>`:''}</div>`;
+function shLine(title, session, all){
+  const p = st => st && st.n ? shPct(st.hitPct) : '&mdash;';
+  return `<div class="sh-line"><span>${title}</span><span><b>${p(session)}</b> &middot; ever <b>${p(all)}</b></span></div>`;
 }
 function renderSectionHuntActive(){
   const t = state.sectionHunt;
   if(!t) return renderSectionHuntSetup();
   const target = t.targets[t.idx];
   const hist = shHist(t.pid).darts;
-  const sRound = shStats(t.thrown);
   const sSeg = shStats(t.sessionDarts.filter(d=>d.g===target));
   const aSeg = shStats(hist.filter(d=>d.g===target));
   const sAll = shStats(t.sessionDarts);
   const aAll = shStats(hist);
   const waiting = !!practiceModePendingAdvance;
-  const dartsShown = t.thrown.map((d,i)=>`<div class="sh-dart ${d.h?'hit':'miss'}"><b>${i+1}</b> ${d.h?'&#10003;':'&#10007;'} ${shDartWhere(d)}</div>`).join('');
+  const dartsShown = t.thrown.map((d,i)=>`<div class="sh-dart ${d.h?'hit':'miss'}"><b>${i+1}</b> ${d.h?'&#10003;':'&#10007;'} ${d.l==='M' ? 'Off board' : shShort(d.l)}</div>`).join('');
   return `<div class="game-header-row">
     <div><div class="round-label">SECTION</div><div class="round-value">${Math.min(t.idx+1,t.targets.length)} of ${t.targets.length}</div></div>
     <div class="game-title-center">Section Hunt</div>
@@ -3993,10 +3980,8 @@ function renderSectionHuntActive(){
     <div class="sh-target"><div class="sh-tname">${shLabel(target)}</div><div class="sh-tsub">${shSub(target)}</div>
       <div class="sh-tdart">${waiting ? 'Pull your darts to continue' : 'Dart '+Math.min(t.thrown.length+1,t.dpr)+' of '+t.dpr}</div></div>
     ${dartsShown ? `<div class="sh-darts">${dartsShown}</div>` : ''}
-    <div class="sh-sec">This section</div>
-    ${shScope('This round', sRound)}${shScope('This session', sSeg)}${shScope('All time', aSeg)}
-    <div class="sh-sec">Everything</div>
-    ${shScope('This session', sAll, 1)}${shScope('All time', aAll, 1)}
+    ${shLine('Section', sSeg, aSeg)}
+    ${shLine('Overall', sAll, aAll)}
     <div class="btn-row" style="margin-top:12px; gap:8px;">
       <button class="btn btn-secondary" onclick="shUndo()" ${t.thrown.length && !waiting ? '' : 'disabled'}>Undo dart</button>
       <button class="btn btn-secondary" onclick="recordMiss()" ${waiting ? 'disabled' : ''}>Miss</button>
@@ -4130,10 +4115,8 @@ function renderSectionHuntStats(){
   .sh-bars{display:flex; align-items:flex-end; gap:4px; height:90px;}
   .sh-bar{flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:stretch; font-size:10px; text-align:center; color:var(--cream-dim);}
   .sh-bar div{border-radius:3px 3px 0 0;}
-  .sh-scope{background:rgba(255,255,255,.06); border-radius:8px; padding:6px 9px; margin:5px 0;}
-  .sh-scope-t{font-family:'Oswald',sans-serif; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:var(--cream-dim);}
-  .sh-scope-v{font-size:14px; color:var(--cream);} .sh-scope-v b{color:var(--brass);}
-  .sh-scope-s{font-size:12px; color:var(--cream-dim);}
+  .sh-line{display:flex; justify-content:space-between; gap:8px; white-space:nowrap; background:rgba(255,255,255,.06); border-radius:8px; padding:6px 9px; margin:5px 0; font-size:13px; color:var(--cream-dim);}
+  .sh-line b{color:var(--brass);}
   `;
   document.head.appendChild(css);
 })();
